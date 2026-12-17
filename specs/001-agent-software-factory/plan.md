@@ -124,9 +124,19 @@ src/
 │   ├── config.ts         # defaults ← .factory/config.json ← flags; model validation
 │   ├── tasks.ts          # tasks.md parser and check-off
 │   ├── machine.ts        # pure transition/guard tables: package, attempt, agent (Principle I)
-│   ├── tools.ts          # factory tool handlers: validate → apply → route → log
+│   ├── schemas.ts        # JSON Schemas of all factory tools (shared with the extension)
+│   ├── titles.ts         # session title convention
+│   ├── scheduler.ts      # readiness and capacity
+│   ├── router.ts         # message routing, on-demand spawn, message log
+│   ├── tools/            # factory tool handlers, validate → apply → route → log
+│   │   ├── index.ts      #   dispatch by name + role check
+│   │   ├── common.ts     #   board_read, board_post, package_status
+│   │   ├── implementor.ts
+│   │   ├── reviewer.ts
+│   │   ├── acceptor.ts
+│   │   └── supervisor.ts
 │   ├── git.ts            # worktrees, sync_with_base, merge lock and preconditions
-│   ├── watchdog.ts       # stuck and crash detection, status report builder
+│   ├── watchdog.ts       # status poll, stuck and crash detection, status report builder
 │   ├── supervisor.ts     # timer, event wake-ups, Supervisor launch and replacement
 │   ├── host.ts           # SessionHost interface + T3Host (MCP client)
 │   ├── api.ts            # Unix-socket HTTP API for the extension
