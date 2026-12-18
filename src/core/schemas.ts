@@ -1,0 +1,186 @@
+// JSON Schemas for factory tools (contracts/factory-tools.md), shared by core and extension.
+import type { Role } from "./types.ts";
+
+type Schema = Record<string, unknown>;
+export type ToolSchema = { description: string; parameters: Schema };
+
+const str = (description: string): Schema => ({ type: "string", description });
+const obj = (properties: Record<string, Schema>, required: string[] = []): Schema => ({
+  type: "object", properties, required, additionalProperties: false,
+});
+const reason = str("Why you are making this call. Logged for the audit trail.");
+const sup = (description: string, properties: Record<string, Schema> = {}, required: string[] = []): ToolSchema => ({
+  description,
+  parameters: obj({ ...properties, reason }, [...required, "reason"]),
+});
+const packageId = str("Work package id, e.g. WP03.");
+const agentId = str("Agent (thread) id.");
+const findings = (withSeverity: boolean): Schema => ({
+  type: "array",
+  items: obj(
+    {
+      ...(withSeverity ? { severity: { enum: ["major", "minor"] } } : {}),
+      text: str("The finding."),
+      ...(withSeverity
+        ? { location: str("File/line or step that reproduces it.") }
+        : { steps: str("Steps that reproduce it.") }),
+    },
+    withSeverity ? ["severity", "text"] : ["text"],
+  ),
+});
+
+export const TOOLS: Record<string, ToolSchema> = {
+  // All package roles
+  board_read: {
+    description: "Read your work package's message board (markdown) plus its brief and amendments.",
+    parameters: obj({}),
+  },
+  board_post: {
+    description: "Append a note or decision to your work package's board for other agents and the Supervisor.",
+    parameters: obj({ kind: { enum: ["note", "decision"] }, text: str("Markdown text.") }, ["kind", "text"]),
+  },
+  package_status: {
+    description: "Show your package's phase, review/acceptance cycle counts, current agent per role, and open findings.",
+    parameters: obj({}),
+  },
+  // Implementor
+  handoff_to_review: {
+    description:
+      "Hand your work to the Reviewer. Only valid in phase 'implementing' and only when the worktree is clean (commit everything first). Summarise what changed and how you tested it.",
+    parameters: obj({ summary: str("What changed and how it was tested.") }, ["summary"]),
+  },
+  // Reviewer
+  review_verdict: {
+    description:
+      "Submit your review verdict. Only valid in phase 'reviewing'. 'approve' sends the work to the Acceptor; 'changes' sends findings back to the Implementor and requires at least one finding.",
+    parameters: {
+      ...obj(
+        {
+          verdict: { enum: ["approve", "changes"] },
+          summary: str("Review summary."),
+          findings: findings(true),
+        },
+        ["verdict", "summary"],
+      ),
+      description: "findings is required (non-empty) when verdict is 'changes'.",
+    },
+  },
+  // Acceptor
+  acceptance_verdict: {
+    description:
+      "Reject the work after acceptance testing. Only valid in phase 'accepting'. Sends findings back to the Implementor (or fails the attempt at the rejection limit). To approve, call complete_package instead.",
+    parameters: obj(
+      { verdict: { enum: ["reject"] }, summary: str("Why it was rejected."), findings: findings(false) },
+      ["verdict", "summary", "findings"],
+    ),
+  },
+  sync_with_base: {
+    description:
+      "Merge the latest base branch into the attempt branch. Only valid in phase 'accepting'. Returns {upToDate}, {merged: sha} or {conflicts: paths}; on conflicts the merge is aborted and the work returns to the Implementor.",
+    parameters: obj({}),
+  },
+  complete_package: {
+    description:
+      "Accept the work and merge it into the base branch. Only valid in phase 'accepting', after sync_with_base, with all checks done. Provide evidence of what you actually exercised. Returns {mergeSha} or the failed merge precondition.",
+    parameters: obj(
+      {
+        summary: str("Acceptance summary."),
+        evidence: str("What was exercised: commands, browser/emulator steps, observed results."),
+        uiTesting: { enum: ["performed", "not_applicable"] },
+        notApplicableReason: str("Required when uiTesting is not_applicable."),
+      },
+      ["summary", "evidence", "uiTesting"],
+    ),
+  },
+  // Supervisor (all require reason)
+  status_report: sup("Get the current run status report on demand (same as the periodic one)."),
+  list_agents: sup("List agents and their states.", {
+    includeTerminated: { type: "boolean", description: "Include terminated agents." },
+  }),
+  read_transcript: sup(
+    "Read another agent's transcript or activity.",
+    { agentId, view: { enum: ["messages", "activity"] }, cursor: str("Pagination cursor from a previous call.") },
+    ["agentId", "view"],
+  ),
+  inspect_package: sup(
+    "Inspect a package: brief, attempts, board, git log and diff --stat against base, and worktree status.",
+    { packageId },
+    ["packageId"],
+  ),
+  plan_packages: sup(
+    "Submit the work package plan. Only at run start, or to re-plan packages still in state 'planned'. Every open task must appear in exactly one package; dependsOn ids must exist; the graph must be acyclic.",
+    {
+      packages: {
+        type: "array",
+        items: obj(
+          {
+            id: str("WP01, WP02, ... in plan order."),
+            title: str("Package title."),
+            brief: str("Goal, included tasks, spec references and acceptance criteria."),
+            taskIds: { type: "array", items: { type: "string" } },
+            dependsOn: { type: "array", items: { type: "string" } },
+            groupingReason: str("Why these tasks belong together."),
+          },
+          ["id", "title", "brief", "taskIds", "dependsOn", "groupingReason"],
+        ),
+      },
+    },
+    ["packages"],
+  ),
+  start_attempt: sup(
+    "Start an attempt on a ready package (planned or failed, dependencies merged, below the parallel limit and maxAttempts). Launches a new Implementor. 'continue' reuses the previous attempt's worktree and requires a previous attempt.",
+    { packageId, mode: { enum: ["fresh", "continue"] }, guidance: str("Instructions for this attempt.") },
+    ["packageId", "mode"],
+  ),
+  replace_agent: sup(
+    "Terminate an agent and launch a fresh one of the same role on the same attempt, with the board, brief and your guidance.",
+    { agentId, guidance: str("What the new agent should know or do differently.") },
+    ["agentId", "guidance"],
+  ),
+  nudge_agent: sup("Queue a message to an agent, e.g. to continue.", { agentId, message: str("Message text.") }, [
+    "agentId",
+    "message",
+  ]),
+  amend_brief: sup("Add an amendment to a package's brief and post it to its board.", { packageId, text: str("Amendment.") }, [
+    "packageId",
+    "text",
+  ]),
+  fail_attempt: sup("Fail the package's current attempt and terminate its agents.", { packageId }, ["packageId"]),
+  park_package: sup(
+    "Park a package for human attention. Only valid in state 'failed'.",
+    { packageId, writeup: str("What was tried, why it failed, what a human should look at.") },
+    ["packageId", "writeup"],
+  ),
+  verify_package: sup(
+    "Deterministically verify a package's record (handoff, review approval, acceptance with evidence, merge commit on base, tasks checked). Returns pass or the list of gaps.",
+    { packageId },
+    ["packageId"],
+  ),
+  cleanup_package: sup(
+    "Terminate and archive the package's threads and remove its worktree. Deletes the branch only if merged.",
+    { packageId },
+    ["packageId"],
+  ),
+  log_decision: sup("Record a decision, e.g. why capacity was left unused.", {
+    text: str("The decision."),
+    packageId,
+  }, ["text"]),
+  finish_run: sup(
+    "Finish the run. Only valid when every package is merged or no package can move. Writes report.md.",
+    { report: str("Final report in markdown.") },
+    ["report"],
+  ),
+};
+
+const PACKAGE_TOOLS = ["board_read", "board_post", "package_status"];
+
+export const ROLE_TOOLS: Record<Role, string[]> = {
+  supervisor: [
+    "status_report", "list_agents", "read_transcript", "inspect_package", "plan_packages", "start_attempt",
+    "replace_agent", "nudge_agent", "amend_brief", "fail_attempt", "park_package", "verify_package",
+    "cleanup_package", "log_decision", "finish_run",
+  ],
+  implementor: [...PACKAGE_TOOLS, "handoff_to_review"],
+  reviewer: [...PACKAGE_TOOLS, "review_verdict"],
+  acceptor: [...PACKAGE_TOOLS, "acceptance_verdict", "sync_with_base", "complete_package"],
+};

@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+// factory CLI (contracts/cli.md): run | status | stop | doctor
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { loadConfig, validateModels } from "./core/config.ts";
+import { ensureExcluded } from "./core/git.ts";
+import { HostUnavailable, T3Host, readToken } from "./core/host.ts";
+import { startRun, validateFeature } from "./core/run.ts";
+import { loadSnapshot, loadState, runPaths } from "./core/store.ts";
+
+const HELP = `Usage: factory <command> [options]
+  run <feature-dir>      start or resume a run (stays in the foreground)
+  status [<feature-dir>] show run state from .factory/ (--json for raw state)
+  stop [<feature-dir>]   gracefully stop a running core
+  doctor                 check the environment
+Options: --repo <dir> --json --model <m> --model-supervisor|-implementor|-reviewer|-acceptor <m>
+  --max-parallel <n> --interval <min> --stuck <min> --max-review <n> --max-accept <n> --max-attempts <n> --port <n>`;
+
+const str = { type: "string" } as const;
+const { values: v, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    repo: str, json: { type: "boolean" }, help: { type: "boolean", short: "h" }, model: str,
+    "model-supervisor": str, "model-implementor": str, "model-reviewer": str, "model-acceptor": str,
+    "max-parallel": str, interval: str, stuck: str, "max-review": str, "max-accept": str, "max-attempts": str, port: str,
+  },
+});
+const [cmd, arg] = positionals;
+const repoRoot = resolve(v.repo ?? process.cwd());
+
+const num = (name: keyof typeof v) => {
+  if (v[name] === undefined) return {};
+  const n = Number(v[name]);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`--${name} must be a positive integer`);
+  return n;
+};
+function overrides() {
+  const models = Object.fromEntries((["supervisor", "implementor", "reviewer", "acceptor"] as const)
+    .filter((r) => v[`model-${r}`]).map((r) => [r, v[`model-${r}`]]));
+  const set = (key: string, flag: keyof typeof v) => (v[flag] === undefined ? {} : { [key]: num(flag) });
+  return {
+    ...(v.model ? { defaultModel: v.model } : {}), ...(Object.keys(models).length ? { models } : {}),
+    ...set("maxParallelPackages", "max-parallel"), ...set("supervisorIntervalMinutes", "interval"), ...set("stuckThresholdMinutes", "stuck"),
+    ...set("maxReviewCycles", "max-review"), ...set("maxAcceptanceRejections", "max-accept"), ...set("maxAttempts", "max-attempts"),
+    ...set("dashboardPort", "port"),
+  };
+}
+
+/** The run id for status/stop: the arg's basename, else the only run under .factory. */
+function runIdOf(): string {
+  if (arg) return basename(resolve(repoRoot, arg));
+  const dir = join(repoRoot, ".factory");
+  const ids = existsSync(dir) ? readdirSync(dir).filter((d) => existsSync(join(dir, d, "state.json"))) : [];
+  if (ids.length !== 1) throw new Error(ids.length ? `several runs (${ids.join(", ")}); pass a feature dir` : "no run found under .factory/");
+  return ids[0];
+}
+
+async function run(): Promise<number> {
+  if (!arg) throw new Error("usage: factory run <feature-dir>");
+  validateFeature(repoRoot, arg);
+  const config = loadConfig({ repoRoot, overrides: overrides() });
+  validateModels(config);
+  const host = new T3Host({ endpoint: config.t3.endpoint, token: readToken(config.t3.tokenFile), providerInstance: config.t3.providerInstance, repoRoot });
+  const h = await startRun({ repoRoot, featureDir: arg, overrides: overrides(), host });
+  const sup = h.state.run.agents.find((a) => a.role === "supervisor");
+  console.log(`Run ${h.state.run.id} started`);
+  console.log(`Dashboard: ${h.dashboardUrl}`);
+  if (sup?.link) console.log(`Supervisor: ${sup.link}`);
+  for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, () => { h.stop().then(() => process.exit(0), (e) => { console.error(e.message); process.exit(1); }); });
+  const end = await h.done;
+  await h.stop();
+  console.log(`Run ${end.id} ${end.status}`);
+  return end.status === "ended_parked" ? 2 : 0;
+}
+
+function status(): number {
+  const snap = loadSnapshot(runPaths(repoRoot, runIdOf()));
+  if (v.json) { console.log(JSON.stringify(snap.run, null, 2)); return 0; }
+  const { run } = snap;
+  console.log(`Run ${run.id}: ${run.status} (base ${run.baseBranch}, started ${run.startedAt})`);
+  for (const p of run.packages) {
+    const a = p.attempts.at(-1);
+    console.log(`  ${p.id}  ${p.state.padEnd(11)} ${a ? `attempt ${a.n}  ${a.phase.padEnd(12)} review ${a.reviewCycles}  accept-rej ${a.acceptanceRejections}` : ""}  ${p.title}`);
+  }
+  const active = run.agents.filter((a) => a.state !== "terminated");
+  console.log(`Active agents: ${active.length ? active.map((a) => `${a.title} [${a.state}]`).join(", ") : "none"}`);
+  console.log("Last supervisor actions:");
+  for (const a of snap.actions.slice(-10)) console.log(`  ${a.at}  ${a.action}${a.packageId ? ` ${a.packageId}` : ""}  ${a.reason}`);
+  return 0;
+}
+
+async function stop(): Promise<number> {
+  const p = runPaths(repoRoot, runIdOf());
+  if (!existsSync(p.pid)) throw new Error("no core.pid: the run is not running");
+  process.kill(Number(readFileSync(p.pid, "utf8")), "SIGTERM");
+  for (let i = 0; i < 60; i++) {
+    if (loadState(p).status === "stopped") { console.log("stopped"); return 0; }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error("timed out after 60 s waiting for the run to stop");
+}
+
+async function doctor(): Promise<number> {
+  let bad = 0;
+  const check = (ok: boolean, name: string, fix = "") => { if (!ok) bad++; console.log(`${ok ? "✓" : "✗"} ${name}${ok ? "" : ` — ${fix}`}`); };
+  let config: ReturnType<typeof loadConfig> | undefined;
+  try { config = loadConfig({ repoRoot, overrides: { defaultModel: "x", ...overrides() } }); } catch (e) { check(false, "config", (e as Error).message); }
+  let piv = "";
+  try { piv = execFileSync("pi", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim(); } catch { /* missing */ }
+  const [maj, min] = (/(\d+)\.(\d+)/.exec(piv) ?? []).slice(1).map(Number);
+  check(maj > 1 || (maj === 1 && min >= 8), `pi on PATH, version >= 1.8 (${piv || "not found"})`, "install pi >= 1.8");
+  if (config) {
+    try {
+      await new T3Host({ endpoint: config.t3.endpoint, token: readToken(config.t3.tokenFile), providerInstance: config.t3.providerInstance, repoRoot }).status("doctor");
+      check(true, `T3 reachable at ${config.t3.endpoint}`);
+    } catch (e) {
+      check(false, `T3 reachable at ${config.t3.endpoint}`, e instanceof HostUnavailable ? e.message : `cannot read token ${config.t3.tokenFile}: ${(e as Error).message}`);
+    }
+    try { validateModels(config); check(true, "configured models known to pi"); } catch (e) { check(false, "configured models", (e as Error).message); }
+    check(true, "full-access runtime mode (launch passes runtimeMode full-access)");
+    const ext = resolve(import.meta.dirname, "extension", "index.ts");
+    let inst: any;
+    try { inst = JSON.parse(readFileSync(join(homedir(), ".t3", "userdata", "settings.json"), "utf8")).providerInstances?.[config.t3.providerInstance]; } catch { /* missing */ }
+    const snippet = JSON.stringify({ providerInstances: { [config.t3.providerInstance]: { driver: "pi", enabled: true, launchArgs: ["-e", ext] } } }, null, 2);
+    check(inst?.driver === "pi" && Array.isArray(inst.launchArgs) && inst.launchArgs.includes(ext),
+      `T3 provider instance ${config.t3.providerInstance} (driver pi, loads ${ext})`, `add to ~/.t3/userdata/settings.json:\n${snippet}`);
+  }
+  try {
+    ensureExcluded(repoRoot);
+    check(true, "git repository, .factory/ excluded");
+  } catch { check(false, "git repository", `${repoRoot} is not a git repository`); }
+  return bad ? 1 : 0;
+}
+
+try {
+  if (v.help || !cmd) { console.log(HELP); process.exit(v.help ? 0 : 1); }
+  const code = cmd === "run" ? await run() : cmd === "status" ? status() : cmd === "stop" ? await stop()
+    : cmd === "doctor" ? await doctor() : (() => { throw new Error(`unknown command ${cmd}\n${HELP}`); })();
+  process.exit(code);
+} catch (e) {
+  console.error((e as Error).message);
+  process.exit(1);
+}

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Factory dashboard</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1c1e21;--mut:#6b7280;--line:#e5e7eb;--card:#f6f7f9;--ok:#16a34a;--bad:#dc2626;--warn:#d97706}
+@media(prefers-color-scheme:dark){:root{--bg:#14161a;--fg:#e5e7eb;--mut:#9ca3af;--line:#2a2e35;--card:#1d2026}}
+body{margin:0;padding:1rem 1.5rem;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
+h1{font-size:1.2rem;margin:0 0 .5rem}h2{font-size:1rem;margin:1.5rem 0 .4rem}
+a{color:inherit}table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:.3rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:600}tr.click{cursor:pointer}tr.click:hover{background:var(--card)}
+.bar{display:flex;gap:.6rem;flex-wrap:wrap}.card{background:var(--card);border-radius:6px;padding:.4rem .8rem}
+.card b{font-size:1.2rem;display:block}.mut{color:var(--mut)}
+.s-merged,.s-working,.s-idle{color:var(--ok)}.s-failed,.s-crashed,.s-stuck{color:var(--bad)}.s-parked,.s-in_progress{color:var(--warn)}
+pre{background:var(--card);padding:.8rem;border-radius:6px;overflow:auto;white-space:pre-wrap;max-height:30rem}
+ul{margin:.2rem 0;padding-left:1.2rem;list-style:none}
+</style></head><body>
+<h1>Factory <span id="run" class="mut"></span></h1>
+<div id="counts" class="bar"></div>
+<h2>Work packages</h2><div id="packages"></div>
+<h2>Agents</h2><div id="agents"></div>
+<h2>Supervisor actions</h2><div id="actions"></div>
+<h2>Board <span id="boardId" class="mut"></span></h2><pre id="board">Click a package to view its board.</pre>
+<script>
+const $ = (id) => document.getElementById(id);
+const open = new Set();
+let selected = null, last = null;
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (k === "onclick") e.onclick = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids) e.append(k ?? "");
+  return e;
+}
+const time = (t) => (t ? t.replace("T", " ").replace(/\.\d+Z$|Z$/, "") : "");
+function ago(t) {
+  const s = Math.max(0, (Date.now() - Date.parse(t)) / 1000);
+  return s < 60 ? Math.floor(s) + "s ago" : s < 3600 ? Math.floor(s / 60) + "m ago" : s < 86400 ? Math.floor(s / 3600) + "h ago" : Math.floor(s / 86400) + "d ago";
+}
+const safeLink = (u) => (/^https?:\/\//.test(u) ? u : null);
+function table(heads, rows) {
+  return el("table", {}, el("thead", {}, el("tr", {}, ...heads.map((h) => el("th", {}, h)))), el("tbody", {}, ...rows));
+}
+const st = (s) => el("span", { class: "s-" + s }, s);
+function render(s) {
+  last = s;
+  $("run").textContent = `${s.run.id} · ${s.run.status} · base ${s.run.baseBranch}`;
+  const c = s.counts;
+  $("counts").replaceChildren(
+    el("div", { class: "card" }, el("b", {}, String(c.activePackages)), "active packages"),
+    ...Object.entries(c.agentsByRole).map(([r, n]) => el("div", { class: "card" }, el("b", {}, String(n)), r)));
+  const pkgRows = [];
+  for (const p of s.packages) {
+    const done = p.tasks.filter((t) => t.done).length;
+    pkgRows.push(el("tr", { class: "click", onclick: () => { open.has(p.id) ? open.delete(p.id) : open.add(p.id); showBoard(p.id); render(last); } },
+      el("td", {}, (open.has(p.id) ? "▾ " : "▸ ") + p.id), el("td", {}, p.title), el("td", {}, st(p.state)),
+      el("td", {}, p.ready ? "yes" : ""), el("td", {}, p.phase ?? ""), el("td", {}, p.attempt ?? ""),
+      el("td", {}, p.reviewCycles ?? ""), el("td", {}, p.acceptanceRejections ?? ""),
+      el("td", {}, time(p.startedAt)), el("td", {}, time(p.finishedAt)), el("td", {}, `${done}/${p.tasks.length}`)));
+    if (open.has(p.id)) pkgRows.push(el("tr", {}, el("td", {}), el("td", { colspan: 10 },
+      el("ul", {}, ...p.tasks.map((t) => el("li", {}, (t.done ? "☑ " : "☐ ") + t.id + " " + t.text))))));
+  }
+  $("packages").replaceChildren(table(["ID", "Title", "State", "Ready", "Phase", "Attempt", "Review cycles", "Accept. rejections", "Started", "Finished", "Tasks"], pkgRows));
+  $("agents").replaceChildren(table(["Agent", "Role", "Package", "Attempt", "State", "Last activity"], s.agents.map((a) => {
+    const href = safeLink(a.link);
+    return el("tr", {}, el("td", {}, href ? el("a", { href, target: "_blank", rel: "noopener" }, a.title) : a.title),
+      el("td", {}, a.role), el("td", {}, a.packageId ?? ""), el("td", {}, a.attempt ?? ""), el("td", {}, st(a.state)), el("td", { title: a.lastActivityAt }, ago(a.lastActivityAt)));
+  })));
+  $("actions").replaceChildren(table(["Time", "Action", "Package", "Agent", "Reason"], s.actions.map((a) =>
+    el("tr", {}, el("td", {}, time(a.at)), el("td", {}, a.action), el("td", {}, a.packageId ?? ""), el("td", {}, a.agentId ?? ""), el("td", {}, a.reason)))));
+  if (selected) loadBoard();
+}
+async function loadBoard() {
+  const r = await fetch("/api/boards/" + encodeURIComponent(selected));
+  $("board").textContent = r.ok ? await r.text() : "(no board)";
+}
+function showBoard(id) { selected = id; $("boardId").textContent = id; loadBoard(); }
+const es = new EventSource("/api/events");
+es.addEventListener("snapshot", (e) => render(JSON.parse(e.data)));
+setInterval(() => last && render(last), 30000);
+</script></body></html>

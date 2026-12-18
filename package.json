@@ -1,0 +1,15 @@
+{
+  "name": "factory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "factory": "src/cli.ts" },
+  "engines": { "node": ">=22.19" },
+  "scripts": {
+    "test": "node --test tests/unit tests/integration",
+    "test:platform": "FACTORY_PLATFORM_TESTS=1 node --test tests/platform",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": { "@modelcontextprotocol/sdk": "^1.0.0" },
+  "devDependencies": { "typescript": "^5.9.0", "@types/node": "^22.19.0" }
+}

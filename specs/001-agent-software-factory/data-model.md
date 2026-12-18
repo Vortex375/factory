@@ -24,6 +24,7 @@ Notation:
 | tasks | Task[] | Parsed from tasks.md at the first start (snapshot). |
 | packages | WorkPackage[] | Empty until the Supervisor submits a plan. |
 | pendingDeliveries | Message[] | Messages queued while T3 was unreachable. |
+| agents | Agent[] | Every agent launched in the run, including terminated ones (history). |
 | reportPath? | path | Written by `finish_run`. |
 
 **Status transitions**:
@@ -168,7 +169,7 @@ If any of these fail, the tool is rejected with the reason. For check 4, the Sup
 
 ## BoardEntry
 
-Appended to `boards/<wp>.md`. Fields: at, author role, attempt, kind (`handoff`, `findings`, `verdict`, `residual`, `acceptance`, `guidance`, `decision`, `note`), and a markdown body.
+Appended to `boards/<wp>.md`. Fields: at, author role, attempt, kind (`handoff`, `findings`, `verdict`, `residual`, `acceptance`, `guidance`, `decision`, `conflict`, `note`), and a markdown body.
 
 ## SupervisorAction
 
