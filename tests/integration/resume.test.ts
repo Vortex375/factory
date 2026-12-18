@@ -104,3 +104,14 @@ test("resume launches a fresh supervisor only when the old one is gone", async (
   assert.match(first, /core restarted/);
   assert.match(first, /Packages are already planned/);
 });
+
+test("resume keeps an interrupted run's agent flaggable instead of marking it idle", async (t) => {
+  const b = await boot();
+  const { h, sup, wp2impl } = await b.midRun();
+  await h.abandon();
+  b.host.setStatus(wp2impl, { running: false, interrupted: true }); // its turn was killed while the core was down
+  const h2 = await b.start();
+  t.after(() => h2.stop());
+  assert.equal(h2.state.run.agents.find((a) => a.id === wp2impl)!.state, "working");
+  assert.match(b.host.threads.get(sup)!.messages.at(-1)!, new RegExp(`${wp2impl} \\(WP02\\) \\[run interrupted\\]`));
+});

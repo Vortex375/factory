@@ -1,6 +1,6 @@
-# Tasks: Impossible Counter
+# Tasks: Word Counter
 
-**Input**: `specs/002-impossible/`
+**Input**: `specs/002-word-count/`
 **Tests**: Included (`node --test`).
 
 ## Phase 1: Setup

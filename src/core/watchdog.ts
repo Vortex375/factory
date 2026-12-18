@@ -56,7 +56,8 @@ export function createPoller(o: PollerOpts) {
       for (const a of state.run.agents.filter((x) => x.state !== "terminated")) {
         try {
           const s = await host.status(a.id);
-          if (!s.alive) { await o.onCrash?.(a, s); continue; }
+          // Dead thread, or a run that ended without agent_settled while the core thinks it works.
+          if (!s.alive || (s.interrupted && a.state === "working")) { await o.onCrash?.(a, s); continue; }
           if (s.title !== a.title) {
             await host.rename(a.id, a.title);
             if (o.paths) appendAction(o.paths, { at: new Date(clock.now()).toISOString(), action: "core.rename", agentId: a.id, reason: "title drifted", details: { from: s.title, to: a.title } });
@@ -122,7 +123,7 @@ export function createWatchdog(o: WatchdogOpts) {
     mark(a.id, "crashed", `crashed${s.error ? `: ${s.error}` : ""}`);
     appendAction(paths, { at: iso(), action: "core.crashed", packageId: a.packageId, agentId: a.id, reason: s.error ?? "thread not alive without session_shutdown" });
     if (a.role === "supervisor") await life.replaceSupervisor("crashed");
-    else await life.wake(`Agent crashed: ${a.role} ${a.id} (${a.packageId}). ${s.error ?? ""}`, "Use read_transcript, then replace_agent.");
+    else await life.wake(`Agent crashed: ${a.role} ${a.id} (${a.packageId}). ${s.error ?? ""}`, s.interrupted ? "Use read_transcript, then nudge_agent to resume it or replace_agent." : "Use read_transcript, then replace_agent.");
   }
 
   return { check, onCrash };

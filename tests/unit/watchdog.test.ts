@@ -55,6 +55,16 @@ test("onCrash is called for a dead thread", async () => {
   assert.deepEqual(seen, [`${agents[1].id}:boom`]);
 });
 
+test("an interrupted run of a working agent counts as a crash; an idle one does not", async () => {
+  const { host, agents, state, clock } = await setup();
+  agents[0].state = "idle";
+  host.setStatus(agents[0].id, { running: false, interrupted: true });
+  host.setStatus(agents[1].id, { running: false, interrupted: true });
+  const seen: string[] = [];
+  await createPoller({ state, host, clock, onCrash: (a) => { seen.push(a.id); } }).tick();
+  assert.deepEqual(seen, [agents[1].id]);
+});
+
 async function wdSetup() {
   const s = await setupSupervisor();
   assert.equal((await s.plan([s.wp("WP01", ["T001", "T002", "T003"])])).ok, true);

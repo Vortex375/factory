@@ -14,8 +14,8 @@ git config user.name "Factory Sample"
 git config user.email "sample@example.invalid"
 mkdir -p specs/001-sample
 cp "$src"/spec.md "$src"/plan.md "$src"/tasks.md specs/001-sample/
-mkdir -p specs/002-impossible
-cp "$src2"/spec.md "$src2"/plan.md "$src2"/tasks.md specs/002-impossible/
+mkdir -p specs/002-word-count
+cp "$src2"/spec.md "$src2"/plan.md "$src2"/tasks.md specs/002-word-count/
 printf '# Sample repo\n' > README.md
 git add -A
 git commit -q -m "Initial commit: sample feature specs"

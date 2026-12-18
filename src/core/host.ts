@@ -1,10 +1,12 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { McpError } from "@modelcontextprotocol/sdk/types.js";
 
 export type TranscriptView = "messages" | "activity";
 export type TranscriptPage = { entries: unknown[]; cursor?: string };
-export type ThreadStatus = { alive: boolean; running: boolean; title: string; error?: string };
+export type ThreadStatus = { alive: boolean; running: boolean; title: string; error?: string; interrupted?: boolean };
 export type LaunchOpts = { projectId: string; title: string; model: string; worktreePath?: string; groupId: string };
 
 /** The only interface the core uses to run agents (contracts/session-host.md). */
@@ -77,6 +79,8 @@ export class T3Host implements SessionHost {
       }
       res = await this.client.callTool({ name, arguments: args });
     } catch (e) {
+      // A JSON-RPC error (unknown tool, bad arguments) is T3 answering, not T3 being down.
+      if (e instanceof McpError) throw new Error(`T3 ${name}: ${e.message}`);
       this.client?.close().catch(() => {});
       this.client = undefined;
       throw new HostUnavailable(`T3 ${name}: ${(e as Error).message}`);
@@ -101,10 +105,13 @@ export class T3Host implements SessionHost {
     return p.projectId ?? p.id;
   }
 
-  // Groups are caller-chosen ids: a stable slug of the name; the display name is kept for launch.
+  // T3 groups are caller-chosen {id, name}; T3 asks for a UUID id. Derive it from the name so a
+  // resumed run (same name) lands in the same group. The display name is kept for launch.
   private groups = new Map<string, string>();
+  private grouping = true;
   async ensureGroup(name: string): Promise<string> {
-    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const h = createHash("sha256").update(`factory-group:${name}`).digest("hex");
+    const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
     this.groups.set(id, name);
     return id;
   }
@@ -118,7 +125,15 @@ export class T3Host implements SessionHost {
       runtimeMode: "full-access",
       workspaceStrategy: root ? { type: "root" } : { type: "existing_worktree", worktreePath: o.worktreePath },
     });
-    await this.call(T3_TOOLS.group, { threadId: r.threadId, group: { id: o.groupId, name: this.groups.get(o.groupId) ?? o.groupId } });
+    // Thread groups are a T3 Labs feature: absent on servers without it, so grouping is best-effort.
+    if (this.grouping) {
+      try {
+        await this.call(T3_TOOLS.group, { threadId: r.threadId, action: "group", group: { id: o.groupId, name: this.groups.get(o.groupId) ?? o.groupId } });
+      } catch (e) {
+        if (e instanceof HostUnavailable) throw e;
+        this.grouping = false;
+      }
+    }
     return { threadId: r.threadId, link: r.link ?? "" };
   }
 
@@ -137,19 +152,24 @@ export class T3Host implements SessionHost {
     const t = r.thread ?? r;
     const st = String(t.status ?? t.state ?? "").toLowerCase();
     const bad = /error|fail/.test(st);
+    // A killed or interrupted run leaves the thread alive but its turn ended abruptly.
+    const interrupted = /interrupt/.test(st);
     const alive = !(t.archived || t.archivedAt || /archived/.test(st) || bad);
     return {
       alive,
       running: alive && /running|working|starting|busy/.test(st),
       title: t.title ?? "",
       ...(bad ? { error: String(t.error ?? st) } : {}),
+      ...(interrupted ? { interrupted: true, error: "run interrupted (thread alive; it can be nudged or replaced)" } : {}),
     };
   }
 
   async transcript(threadId: string, view: TranscriptView, cursor?: string): Promise<TranscriptPage> {
-    const r = await this.call(T3_TOOLS.read, { threadId, view, ...(cursor ? { cursor } : {}) });
-    const next = r.nextCursor ?? r.cursor;
-    return { entries: r.messages ?? r.activities ?? r.entries ?? [], ...(next ? { cursor: next } : {}) };
+    // T3 pages by item position: `afterPosition` in, `items` + `hasMore` out.
+    const r = await this.call(T3_TOOLS.read, { threadId, view, limit: 100, ...(cursor ? { afterPosition: Number(cursor) } : {}) });
+    const items = (r.items ?? []) as Obj[];
+    const last = items.at(-1)?.position;
+    return { entries: items, ...(r.hasMore && last !== undefined ? { cursor: String(last) } : {}) };
   }
 
   async rename(threadId: string, title: string): Promise<void> {
@@ -158,10 +178,20 @@ export class T3Host implements SessionHost {
 
   async terminate(threadId: string): Promise<void> {
     const delay = this.o.delay ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
-    await this.call(T3_TOOLS.interrupt, { threadId });
+    // Idempotent: a thread that is already stopped, archived or gone answers with a T3 error
+    // (e.g. thread_not_sendable). Only T3 being unreachable is a real failure.
+    const tolerant = (p: Promise<unknown>) => p.catch((e) => { if (e instanceof HostUnavailable) throw e; });
+    if (!(await this.status(threadId)).alive) return;
+    await tolerant(this.call(T3_TOOLS.interrupt, { threadId }));
     let running = true;
     for (let i = 0; i < 30 && (running = (await this.status(threadId)).running); i++) await delay(1000);
-    if (running) await this.call(T3_TOOLS.forceStop, { threadId });
-    await this.call(T3_TOOLS.organize, { threadId, action: "archive" });
+    if (running) {
+      // T3 force-stops a specific run.
+      const t = (await this.call(T3_TOOLS.read, { threadId, view: "activity", limit: 1 })).thread ?? {};
+      const runId = t.activeRunId ?? t.latestRunId;
+      if (runId) await tolerant(this.call(T3_TOOLS.forceStop, { threadId, runId }));
+    }
+    await tolerant(this.call(T3_TOOLS.organize, { threadId, action: "archive" }));
   }
+
 }

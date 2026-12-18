@@ -11,43 +11,14 @@ Runs a speckit feature (`spec.md` + `tasks.md`) through a pipeline of pi agents 
 
 ## Setup
 
-```bash
-npm install
-npm link            # puts `factory` on PATH (or run `node src/cli.ts`)
-```
-
-### T3 token
+Follow **[docs/first-start.md](docs/first-start.md)**. In short:
 
 ```bash
-mkdir -p ~/.config/factory
-t3 auth session issue > ~/.config/factory/t3-token   # choose the full-access scope
+npm install && npm link
+# T3 → Settings → Providers: add Pi instance `factory-pi`, Launch arguments `-e <this checkout>/src/extension/index.ts`
+factory login       # approve the factory in T3 with full access (OAuth); saves ~/.config/factory/t3-token
+factory doctor      # run from the target repo, or pass --repo <dir>; all lines must be ✓
 ```
-
-The path is `t3.tokenFile` in the config.
-
-### T3 provider instance
-
-Add to `~/.t3/userdata/settings.json`. Replace the path with this checkout's `src/extension/index.ts`; `factory doctor` prints the exact snippet.
-
-```json
-{
-  "providerInstances": {
-    "factory-pi": {
-      "driver": "pi",
-      "enabled": true,
-      "launchArgs": ["-e", "/path/to/factory/src/extension/index.ts"]
-    }
-  }
-}
-```
-
-### Check
-
-```bash
-factory doctor      # run from the target repo, or pass --repo <dir>
-```
-
-Checks config, pi version, T3 reachability, models known to pi, the provider instance, and that the repo is a git repo (adds `.factory/` to `.git/info/exclude`).
 
 ## Configure
 
@@ -77,6 +48,7 @@ Everything except `defaultModel` shows its default value. Role keys under `model
 ## Commands
 
 ```
+factory login                   approve the factory in T3 (full access) and save its token
 factory run <feature-dir>       start or resume a run (foreground; this is the core and serves the dashboard)
 factory status [<feature-dir>]  read run state from .factory/ (--json for raw state); core need not be running
 factory stop [<feature-dir>]    SIGTERM the core, wait until the run is `stopped`
@@ -94,7 +66,7 @@ factory run specs/001-user-auth --model provider/cheap-model --model-reviewer pr
 
 ## Watch
 
-- **T3**: every agent is a thread named `WPxx - Role`, plus `Supervisor`, grouped per run. `factory run` prints the Supervisor's link.
+- **T3**: every agent is a thread named `WPxx - Role`, plus `Supervisor`, grouped per run (needs T3 Labs → thread groups). `factory run` prints the Supervisor's link.
 - **Dashboard**: `http://127.0.0.1:8790/` (`--port` / `dashboardPort`). Read-only, bound to 127.0.0.1 only.
 - **Files**: `factory status`, or read `.factory/` directly.
 
@@ -160,6 +132,7 @@ npm run test:platform    # opt-in (FACTORY_PLATFORM_TESTS=1): live T3 + pi, cost
 
 ## Limitations
 
-- The live platform test (`npm run test:platform`) and the quickstart end-to-end validation have not been run yet.
+- Validated end to end on T3 Code 0.1.16 + pi 1.8.0: see quickstart.md § Results.
+- T3 issues no refresh tokens: rerun `factory login` when the token expires.
 - pi 1.8 emits no retry events, so provider trouble is not visible to the watchdog beyond inactivity.
 - Dashboard is local and read-only.

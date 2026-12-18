@@ -1,6 +1,6 @@
-# Implementation Plan: Impossible Counter
+# Implementation Plan: Word Counter
 
-**Branch**: `002-impossible` | **Spec**: [spec.md](./spec.md)
+**Branch**: `002-word-count` | **Spec**: [spec.md](./spec.md)
 
 ## Summary
 

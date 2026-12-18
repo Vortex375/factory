@@ -17,7 +17,9 @@ async function fake(statusSeq: string[]) {
         let out: any = {};
         if (name === "t3_thread_launch") out = { threadId: "th1", link: "t3://th1" };
         if (name === "t3_project_list") out = { projects: [{ projectId: "p1", workspaceRoot: "/repo" }] };
-        if (name === "t3_thread_read") out = { status: statusSeq.shift() ?? "idle", title: "T" };
+        if (name === "t3_thread_read") out = args.view === "messages"
+          ? { items: args.afterPosition === undefined ? [{ position: 0 }, { position: 3 }] : [{ position: 5 }], hasMore: args.afterPosition === undefined }
+          : { thread: { status: statusSeq.shift() ?? "idle", title: "T", activeRunId: "run1" } };
         return { content: [{ type: "text" as const, text: JSON.stringify(out) }] };
       });
     }
@@ -51,11 +53,31 @@ test("launch, send, rename, project", async () => {
   assert.equal("message" in l[0].args, false);
   const g = f.calls.filter((c) => c.name === "t3_thread_group");
   assert.equal(g.length, 2);
-  assert.deepEqual(g[0].args.group, { id: "factory-run-1", name: "Factory · run-1" });
+  assert.equal(g[0].args.action, "group");
+  assert.match(g[0].args.group.id, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(g[0].args.group.name, "Factory · run-1");
+  assert.equal(await h.ensureGroup("Factory · run-1"), g[0].args.group.id, "stable across resume");
   await h.send("th1", "hi");
   await h.rename("th1", "New");
   assert.deepEqual(f.calls.find((c) => c.name === "t3_thread_send")!.args, { threadId: "th1", message: "hi", mode: "queue" });
   assert.deepEqual(f.calls.find((c) => c.name === "t3_thread_update")!.args, { threadId: "th1", action: "rename", title: "New" });
+  f.close();
+});
+
+test("transcript pages by item position (T3 items/hasMore shape)", async () => {
+  const f = await fake([]);
+  const h = host(f.endpoint);
+  const p1 = await h.transcript("th1", "messages");
+  assert.deepEqual(p1, { entries: [{ position: 0 }, { position: 3 }], cursor: "3" });
+  assert.deepEqual(await h.transcript("th1", "messages", p1.cursor), { entries: [{ position: 5 }] });
+  assert.equal(f.calls.at(-1)!.args.afterPosition, 3);
+  f.close();
+});
+
+test("terminate is a no-op for an already archived thread", async () => {
+  const f = await fake(["archived"]);
+  await host(f.endpoint).terminate("th1");
+  assert.deepEqual(f.calls.map((c) => c.name), ["t3_thread_read"]);
   f.close();
 });
 
@@ -64,6 +86,7 @@ test("terminate force-stops a stuck thread then archives", async () => {
   await host(f.endpoint).terminate("th1");
   const names = f.calls.map((c) => c.name).filter((n) => n !== "t3_thread_read");
   assert.deepEqual(names, ["t3_thread_interrupt", "t3_thread_force_stop", "t3_thread_organize"]);
+  assert.equal(f.calls.find((c) => c.name === "t3_thread_force_stop")!.args.runId, "run1");
   assert.equal(f.calls.at(-1)!.args.action, "archive");
   f.close();
 });

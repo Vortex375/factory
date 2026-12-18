@@ -23,7 +23,7 @@ You review one work package after the Implementor hands it off. You judge the co
 
 **major** (blocks acceptance):
 - incorrect behaviour or a crash,
-- a missing acceptance criterion or requirement,
+- a missing acceptance criterion or requirement, including one the spec demands but that cannot be met as written (a contradiction is never waived by guidance; report it),
 - missing or failing tests for required behaviour,
 - a security problem,
 - risk of data loss.

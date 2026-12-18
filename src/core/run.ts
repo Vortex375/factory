@@ -64,6 +64,7 @@ export async function startRun(o: StartRunOpts): Promise<RunHandle> {
   let run: Run;
   if (resume) {
     run = loadState(paths);
+    await host.ensureGroup(`Factory · ${runId}`); // same id (derived from the name); restores the display name
   } else {
     const config: Config = loadConfig({ repoRoot, overrides: o.overrides });
     const baseBranch = currentBranch(repoRoot);
@@ -118,9 +119,11 @@ export async function startRun(o: StartRunOpts): Promise<RunHandle> {
         if (!liveAgent(id)) return undefined;
         const at = iso(); // a tool call is activity and a message from the agent
         state.run = { ...state.run, agents: state.run.agents.map((x) => (x.id === id ? { ...x, lastActivityAt: at, lastMessageAt: at, state: x.state === "stuck" ? "working" : x.state } : x)) };
-        const r = await dispatch(id, name, (params ?? {}) as Record<string, unknown>);
-        if (ENDED.includes(state.run.status)) resolveDone(state.run);
-        return r;
+        try {
+          return await dispatch(id, name, (params ?? {}) as Record<string, unknown>);
+        } finally {
+          if (ENDED.includes(state.run.status)) resolveDone(state.run); // even if the call threw after saving
+        }
       },
     },
   });
@@ -165,8 +168,9 @@ export async function startRun(o: StartRunOpts): Promise<RunHandle> {
     if (s.alive) {
       writeBinding(a.id, { socket: paths.sock, runId: runId }, bindingsDir);
       // the downtime was the core's, not the agent's: restart the stuck clock
-      state.run = { ...state.run, agents: state.run.agents.map((x) => (x.id === a.id ? { ...x, state: s.running ? "working" : "idle", lastActivityAt: now, lastMessageAt: now } : x)) };
-      kept.push(`${a.role} ${a.id}${a.packageId ? ` (${a.packageId})` : ""}`);
+      // an interrupted run stays "working" so the first poll reports it as crashed
+      state.run = { ...state.run, agents: state.run.agents.map((x) => (x.id === a.id ? { ...x, state: s.running || s.interrupted ? "working" : "idle", lastActivityAt: now, lastMessageAt: now } : x)) };
+      kept.push(`${a.role} ${a.id}${a.packageId ? ` (${a.packageId})` : ""}${s.interrupted ? " [run interrupted]" : ""}`);
     } else {
       await router.terminate(a.id, "core restart");
       lost.push(`${a.role} ${a.id}${a.packageId ? ` (${a.packageId})` : ""}`);

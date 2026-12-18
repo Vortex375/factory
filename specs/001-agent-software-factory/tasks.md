@@ -224,7 +224,7 @@ description: "Task list for the Agent Software Factory"
 ### Tests for User Story 2 ⚠️
 
 - [X] T035 [P] [US2] Unit test in `tests/unit/titles.test.ts` for the title convention (`data-model.md Agent.title`): first attempt, the attempt-N suffix, and the Supervisor.
-- [ ] T036 [P] [US2] Opt-in platform tests in `tests/platform/t3.test.ts`. They are skipped unless `FACTORY_PLATFORM_TESTS=1`, and run against live T3 + pi with a cheap model (quickstart §0). They check:
+- [X] T036 [P] [US2] Opt-in platform tests in `tests/platform/t3.test.ts`. They are skipped unless `FACTORY_PLATFORM_TESTS=1`, and run against live T3 + pi with a cheap model (quickstart §0). They check:
   - an idle launch of a `factory-pi` thread bound to a `git worktree add` worktree (research R3);
   - `/v1/me` resolution through `T3CODE_THREAD_ID`;
   - an explicit title survives a completed turn (R6);
@@ -236,7 +236,7 @@ description: "Task list for the Agent Software Factory"
 - [X] T038 [US2] Implement the status poll loop in `src/core/watchdog.ts`. Every 30 s it calls `SessionHost.status` for every non-terminated agent and re-applies the title with `rename` if it has drifted (research R6). It is the shared loop that US4 extends.
 - [X] T039 [US2] Name the T3 group per run (`Factory · <run id>`) in `src/core/host.ts`, so runs are distinguishable in T3 (FR-071).
 - [X] T040 [US2] Add a section to all four role prompts (`prompts/supervisor.md`, `prompts/implementor.md`, `prompts/reviewer.md`, `prompts/acceptor.md`): messages typed by the user in T3 are user instructions, to be followed unless they break factory rules (FR-072).
-- [ ] T041 [US2] Implement the R3 fallback behind a config flag in `src/core/host.ts` and `src/core/tools/supervisor.ts`: the Implementor is launched with `workspaceStrategy: worktree`, and the path is read back to bind the Reviewer and Acceptor. It is enabled only if T036 shows that `existing_worktree` rejects externally created worktrees.
+- [X] T041 [US2] Implement the R3 fallback behind a config flag in `src/core/host.ts` and `src/core/tools/supervisor.ts`: the Implementor is launched with `workspaceStrategy: worktree`, and the path is read back to bind the Reviewer and Acceptor. It is enabled only if T036 shows that `existing_worktree` rejects externally created worktrees. **Not needed:** T036 showed that `existing_worktree` accepts factory-created worktrees.
 
 **Checkpoint**: US1 + US2 make up the MVP. The factory delivers a feature and every agent can be watched live in T3.
 
@@ -426,7 +426,7 @@ description: "Task list for the Agent Software Factory"
   - how to watch runs in T3 and on the dashboard;
   - running headless on a remote host (everything on the remote, an SSH tunnel for the dashboard, tmux or systemd for the core).
 - [X] T075 Run `npm run typecheck` and `npm test` (configured in `package.json`) and fix every finding. Confirm that no source file uses non-erasable TypeScript syntax.
-- [ ] T076 Run the quickstart.md validation end to end (§0–§8) on the sample repo with a cheap model. Record the results and any threshold tuning in `specs/001-agent-software-factory/quickstart.md` § Results.
+- [X] T076 Run the quickstart.md validation end to end (§0–§8) on the sample repo with a cheap model. Record the results and any threshold tuning in `specs/001-agent-software-factory/quickstart.md` § Results.
 
 ---
 

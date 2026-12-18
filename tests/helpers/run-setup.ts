@@ -51,5 +51,5 @@ export async function setupRun(o: { maxReviewCycles?: number } = {}) {
   }
   const complete = () => call("acceptor", "complete_package", { summary: "ok", evidence: "ran npm test: pass", uiTesting: "not_applicable", notApplicableReason: "library" });
   const msgs = () => readJsonl<Message>(paths.messages);
-  return { dispatch, repo, wt, host, state, att, call, idOf, commit, toAccepting, complete, msgs, board: () => readBoard(paths, "WP01"), write: (f: string, c: string) => { mkdirSync(join(repo, f, ".."), { recursive: true }); writeFileSync(join(repo, f), c); } };
+  return { dispatch, router, repo, wt, host, state, att, call, idOf, commit, toAccepting, complete, msgs, board: () => readBoard(paths, "WP01"), write: (f: string, c: string) => { mkdirSync(join(repo, f, ".."), { recursive: true }); writeFileSync(join(repo, f), c); } };
 }

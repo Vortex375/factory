@@ -20,6 +20,7 @@ function validate(name: string, params: Record<string, unknown>): string | undef
     const v = params[k];
     if (v === undefined || (typeof v === "string" && !v.trim())) return `missing required parameter ${k}`;
   }
+  if (Object.keys(properties).length === 0) return; // parameterless: stray keys are ignored
   for (const [k, v] of Object.entries(params)) {
     const p = properties[k];
     if (!p) return `unknown parameter ${k}`;
@@ -84,7 +85,9 @@ export function createToolDispatcher(ctx: ToolCtx, extra: Record<string, Handler
     await prev;
     let out;
     try { out = await locked(threadId, name, params); } finally { release(); }
-    await ctx.router.applyEffects(out.effects);
+    // The call's state change is already saved: a follow-up effect failing must not turn
+    // the answer into a transport error (the agent would retry a call that succeeded).
+    try { await ctx.router.applyEffects(out.effects); } catch (e) { console.error(`effects after ${name}: ${(e as Error).message}`); }
     return out.res;
   }
 

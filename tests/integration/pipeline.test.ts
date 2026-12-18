@@ -21,7 +21,7 @@ test("two packages go implement -> review -> fix -> approve -> accept -> merge, 
   const repo = createTempRepo({ fixtureDir: stage });
   const host = new FakeHost();
   const h = await startRun({
-    repoRoot: repo, featureDir: "specs/001-sample", overrides: { defaultModel: "m" }, host,
+    repoRoot: repo, featureDir: "specs/001-sample", overrides: { defaultModel: "m", dashboardPort: 0 }, host,
     bindingsDir: join(stage, "bindings"),
   });
   const paths = runPaths(repo, "001-sample");

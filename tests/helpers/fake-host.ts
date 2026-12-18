@@ -8,6 +8,7 @@ export type FakeThread = {
   groupId: string;
   alive: boolean;
   running: boolean;
+  interrupted?: boolean;
   archived: boolean;
   error?: string;
   messages: string[];
@@ -49,8 +50,8 @@ export class FakeHost implements SessionHost {
   }
   async status(threadId: string): Promise<ThreadStatus> {
     this.rec("status", threadId);
-    const { alive, running, title, error } = this.get(threadId);
-    return { alive, running, title, ...(error ? { error } : {}) };
+    const { alive, running, title, error, interrupted } = this.get(threadId);
+    return { alive, running, title, ...(error ? { error } : {}), ...(interrupted ? { interrupted } : {}) };
   }
   async transcript(threadId: string, view: TranscriptView, cursor?: string): Promise<TranscriptPage> {
     this.rec("transcript", threadId, view, cursor);

@@ -5,8 +5,10 @@ type Schema = Record<string, unknown>;
 export type ToolSchema = { description: string; parameters: Schema };
 
 const str = (description: string): Schema => ({ type: "string", description });
+// Parameterless tools accept (and the core drops) stray keys: some models invent a dummy
+// argument for an empty schema and then loop on the validation error.
 const obj = (properties: Record<string, Schema>, required: string[] = []): Schema => ({
-  type: "object", properties, required, additionalProperties: false,
+  type: "object", properties, required, additionalProperties: Object.keys(properties).length === 0,
 });
 const reason = str("Why you are making this call. Logged for the audit trail.");
 const sup = (description: string, properties: Record<string, Schema> = {}, required: string[] = []): ToolSchema => ({

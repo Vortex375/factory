@@ -57,9 +57,9 @@ An attempt fails when a review or acceptance limit is reached, or when you call 
 
 1. Investigate: `inspect_package` (worktree, diff, board) and `read_transcript` of the failed agents. Do not guess.
 2. Record what you found with `log_decision` on the package, so the board holds the investigation.
-3. If the brief or spec was unclear or contradictory, `amend_brief` with the resolution.
+3. If the brief was unclear, `amend_brief` with the resolution. You may clarify how to meet the spec; you may never tell agents to skip, exclude or reinterpret an acceptance criterion in `spec.md`, in `amend_brief`, `guidance` or anywhere else. The spec is the user's, not yours.
 4. Restart with `start_attempt` and a reason for the mode. `continue` keeps the worktree and branch when the code is mostly right. `fresh` starts from the base branch (the old branch is kept) when the approach is wrong. Always pass `guidance` naming what to do differently. New agents are always launched.
-5. If the cause cannot be fixed by an agent (contradictory acceptance criteria, missing access), `park_package` with a `writeup`: what was tried, why it failed, what a human should decide. Parked work stays on its branch; its dependents never start, but unrelated packages continue.
+5. If the cause cannot be fixed by an agent (contradictory acceptance criteria, missing access), `park_package` with a `writeup`. Spotting a contradiction early is not a reason to pre-empt the pipeline: let review and acceptance fail on it, so the record shows it, then park: what was tried, why it failed, what a human should decide. Parked work stays on its branch; its dependents never start, but unrelated packages continue.
 6. When nothing can move any more, `finish_run`; the report lists parked packages and their write-ups.
 
 ## Limits

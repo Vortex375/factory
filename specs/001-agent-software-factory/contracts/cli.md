@@ -7,6 +7,10 @@ Run the CLI as `factory <command>`. It's the `bin` of this package and runs on N
 - `1`: a preflight or validation failure. The message names the failing check or setting.
 - `2`: the run ended with parked packages.
 
+## `factory login`
+
+T3's `/mcp` accepts only OAuth-approved MCP clients, and only those can carry the full-access ceiling. `login` runs T3's OAuth flow: dynamic client registration and PKCE, with the callback on a loopback port. It prints the approval URL and tries `xdg-open`, then writes the access token atomically to `t3.tokenFile` with mode 600. Exit 0 once saved, or 1 if approval is denied. T3 issues no refresh tokens, so rerun `login` when the token expires.
+
 ## `factory doctor`
 
 Checks the environment and prints one line per check: `✓` or `✗`, the check's name, and how to fix it.

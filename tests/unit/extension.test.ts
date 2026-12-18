@@ -74,6 +74,11 @@ test("lazy binding, prompt append, tool forwarding, blocking", async () => {
 
     assert.equal((await pi.handlers.tool_call({ toolName: "bash" })).block, true);
     assert.equal((await pi.handlers.tool_call({ toolName: "t3_thread_send" })).block, true);
+    // pi names MCP tools mcp__<server>__<tool>: an agent archived its own thread through this
+    assert.equal((await pi.handlers.tool_call({ toolName: "mcp__t3-code__t3_thread_organize" })).block, true);
+    assert.equal((await pi.handlers.tool_call({ toolName: "mcp__t3-code__pull_request_merge" })).block, true);
+    assert.equal(await pi.handlers.tool_call({ toolName: "mcp__t3-code__t3_thread_read" }), undefined);
+    assert.equal(await pi.handlers.tool_call({ toolName: "mcp__t3-code__delegate_task" }), undefined);
     assert.equal(await pi.handlers.tool_call({ toolName: "read" }), undefined);
   } finally {
     server.close();

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// factory CLI (contracts/cli.md): run | status | stop | doctor
+// factory CLI (contracts/cli.md): login | run | status | stop | doctor
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -8,10 +8,12 @@ import { parseArgs } from "node:util";
 import { loadConfig, validateModels } from "./core/config.ts";
 import { ensureExcluded } from "./core/git.ts";
 import { HostUnavailable, T3Host, readToken } from "./core/host.ts";
+import { login } from "./core/login.ts";
 import { startRun, validateFeature } from "./core/run.ts";
 import { loadSnapshot, loadState, runPaths } from "./core/store.ts";
 
 const HELP = `Usage: factory <command> [options]
+  login                  approve the factory in T3 (full access) and save its token
   run <feature-dir>      start or resume a run (stays in the foreground)
   status [<feature-dir>] show run state from .factory/ (--json for raw state)
   stop [<feature-dir>]   gracefully stop a running core
@@ -103,6 +105,20 @@ async function stop(): Promise<number> {
   throw new Error("timed out after 60 s waiting for the run to stop");
 }
 
+async function loginCmd(): Promise<number> {
+  // defaultModel is irrelevant to login; satisfy the required-key check.
+  const config = loadConfig({ repoRoot: resolve(v.repo ?? "."), overrides: { defaultModel: "unused-by-login" } });
+  await login({
+    endpoint: config.t3.endpoint, tokenFile: config.t3.tokenFile,
+    open: (url) => {
+      console.log(`Approve the factory in T3 and choose Full access:\n  ${url}`);
+      try { execFileSync("xdg-open", [url], { stdio: "ignore" }); } catch { /* print only */ }
+    },
+  });
+  console.log(`Saved T3 token to ${config.t3.tokenFile}`);
+  return 0;
+}
+
 async function doctor(): Promise<number> {
   let bad = 0;
   const check = (ok: boolean, name: string, fix = "") => { if (!ok) bad++; console.log(`${ok ? "✓" : "✗"} ${name}${ok ? "" : ` — ${fix}`}`); };
@@ -124,9 +140,9 @@ async function doctor(): Promise<number> {
     const ext = resolve(import.meta.dirname, "extension", "index.ts");
     let inst: any;
     try { inst = JSON.parse(readFileSync(join(homedir(), ".t3", "userdata", "settings.json"), "utf8")).providerInstances?.[config.t3.providerInstance]; } catch { /* missing */ }
-    const snippet = JSON.stringify({ providerInstances: { [config.t3.providerInstance]: { driver: "pi", enabled: true, launchArgs: ["-e", ext] } } }, null, 2);
-    check(inst?.driver === "pi" && Array.isArray(inst.launchArgs) && inst.launchArgs.includes(ext),
-      `T3 provider instance ${config.t3.providerInstance} (driver pi, loads ${ext})`, `add to ~/.t3/userdata/settings.json:\n${snippet}`);
+    const snippet = JSON.stringify({ providerInstances: { [config.t3.providerInstance]: { driver: "pi", enabled: true, config: { launchArgs: `-e ${ext}` } } } }, null, 2);
+    check(inst?.driver === "pi" && String(inst.config?.launchArgs ?? "").includes(ext),
+      `T3 provider instance ${config.t3.providerInstance} (driver pi, loads ${ext})`, `set Launch arguments in T3 Settings → Providers (stored in ~/.t3/userdata/settings.json as):\n${snippet}`);
   }
   try {
     ensureExcluded(repoRoot);
@@ -137,7 +153,7 @@ async function doctor(): Promise<number> {
 
 try {
   if (v.help || !cmd) { console.log(HELP); process.exit(v.help ? 0 : 1); }
-  const code = cmd === "run" ? await run() : cmd === "status" ? status() : cmd === "stop" ? await stop()
+  const code = cmd === "login" ? await loginCmd() : cmd === "run" ? await run() : cmd === "status" ? status() : cmd === "stop" ? await stop()
     : cmd === "doctor" ? await doctor() : (() => { throw new Error(`unknown command ${cmd}\n${HELP}`); })();
   process.exit(code);
 } catch (e) {

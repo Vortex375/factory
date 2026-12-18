@@ -17,6 +17,19 @@ test("dispatch: unknown thread, wrong role, bad params", async () => {
   assert.equal((await s.call("implementor", "package_status") as any).phase, "implementing");
 });
 
+test("parameterless tools ignore invented arguments; others still reject unknown keys", async () => {
+  const s = await setupRun();
+  assert.equal((await s.call("implementor", "package_status", { verbose: "false" }) as any).ok, true);
+  assert.match((await s.call("implementor", "board_post", { kind: "note", text: "t", bogus: 1 }) as any).error, /unknown parameter bogus/);
+});
+
+test("a failing follow-up effect does not fail an already-saved tool call", async () => {
+  const s = await setupRun();
+  s.router.applyEffects = async () => { throw new Error("Thread is already archived."); };
+  const r: any = await s.call("implementor", "board_post", { kind: "note", text: "t" });
+  assert.equal(r.ok, true);
+});
+
 test("dispatch: unknown thread is rejected", async () => {
   const s = await setupRun();
   const r: any = await s.dispatch("nope", "board_read");

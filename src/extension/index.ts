@@ -15,7 +15,11 @@ type Pi = {
 };
 
 const SUPERVISOR_BLOCKED = ["write", "edit", "bash"];
-const ALL_ROLES_BLOCKED = ["t3_thread_launch", "t3_thread_send", "t3_thread_transfer", "t3_thread_handoff", "t3_worktree_handoff"];
+// T3 tools that would let an agent steer threads, projects or merges behind the core's back.
+// pi exposes MCP tools as `mcp__<server>__<tool>`, so names are matched without that prefix.
+// Sub-agents stay allowed through T3's own delegation (delegate_task / task_*).
+const ALL_ROLES_BLOCKED = /^(t3_thread_(launch|send|send_attachments|transfer|handoff|update|organize|interrupt|force_stop|configure|group)|t3_worktree_handoff|t3_project_(create|update|delete|clone)|t3_environment_(link|unlink|preferences_update)|t3_mcp_server_update|t3_theme_set|t3_workflow(_stop)?|t3_queue|create_threads|schedule_task|run_scheduled_task_now|delete_scheduled_task|pull_request_(create|merge|update))$/;
+const bare = (name: string) => name.replace(/^mcp__[^_]+(?:-[^_]+)*__/, "");
 
 // pi event -> core event type. ponytail: pi 1.8.0 exposes no auto-retry extension event, so retry_start/retry_end are not forwarded.
 const FORWARD: Record<string, string> = {
@@ -81,6 +85,10 @@ export default function factory(pi: Pi) {
     });
   }
 
+  // Activate tools before the first turn: T3 starts pi on the first message, after the core
+  // wrote the binding. Activating only in before_agent_start raced T3's own tool selection.
+  pi.on("session_start", async () => { await resolve(); });
+
   pi.on("before_agent_start", async (event) => {
     if (!(await resolve()) || !me!.systemPrompt) return;
     return { systemPrompt: `${event.systemPrompt}\n\n${me!.systemPrompt}` };
@@ -96,7 +104,7 @@ export default function factory(pi: Pi) {
 
   pi.on("tool_call", async (event) => {
     const name = event.toolName as string;
-    const blocked = ALL_ROLES_BLOCKED.includes(name) || (me?.role === "supervisor" && SUPERVISOR_BLOCKED.includes(name));
+    const blocked = ALL_ROLES_BLOCKED.test(bare(name)) || (me?.role === "supervisor" && SUPERVISOR_BLOCKED.includes(name));
     if (blocked) return { block: true, reason: `Blocked by the factory: '${name}' is not allowed for ${me?.role ?? "factory"} sessions. Use the factory tools; the core controls threads and the Supervisor does not edit code.` };
   });
 }
