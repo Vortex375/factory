@@ -1,4 +1,5 @@
 // Supervisor lifecycle: initial brief and coalesced wake-ups (FR-050/051). The router spawns the supervisor on demand.
+import { envSections } from "./config.ts";
 import type { createRouter } from "./router.ts";
 import type { Effect } from "./machine.ts";
 import { appendAction, readJsonl } from "./store.ts";
@@ -26,6 +27,7 @@ export function createSupervisorLifecycle(o: {
       `Feature directory: ${run.featureDir}`,
       `Base branch: ${run.baseBranch}`,
       `Limits: ${c.maxParallelPackages} packages in parallel, ${c.maxAttempts} attempts per package, ${c.maxReviewCycles} review cycles, ${c.maxAcceptanceRejections} acceptance rejections.`,
+      ...envSections(run.repoRoot, c),
       `## Open tasks\n${open}`,
       run.packages.length
         ? "Packages are already planned: call status_report, then continue the loop."

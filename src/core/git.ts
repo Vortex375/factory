@@ -32,6 +32,17 @@ export function ensureExcluded(repo: string): void {
 export function addWorktree(repo: string, path: string, branch: string, baseRef: string): void {
   git(repo, "worktree", "add", "-b", branch, path, baseRef);
 }
+export function addDetachedWorktree(repo: string, path: string, sha: string): void {
+  git(repo, "worktree", "add", "--detach", path, sha);
+}
+/** Files changed on the worktree's HEAD since it diverged from `base`. */
+export function changedFiles(worktree: string, base: string): string[] {
+  return git(worktree, "diff", "--name-only", `${base}...HEAD`).split("\n").filter(Boolean);
+}
+/** `<short sha> <subject>` of the `factory: merge` commits in `range`. */
+export function mergeCommits(repo: string, range: string): string[] {
+  return git(repo, "log", "--format=%h %s", "-E", "--grep=^factory: merge", range).split("\n").filter(Boolean);
+}
 export function removeWorktree(repo: string, path: string): void {
   git(repo, "worktree", "remove", "--force", path);
 }

@@ -51,3 +51,22 @@ test("a single feature is not skipped, so startRun reports why it cannot run", a
   assert.equal(await runEach(root, ["specs/a"], runner({}, ran)), 0);
   assert.deepEqual(ran, ["specs/a"]);
 });
+
+test("runEach continues after ended_incomplete (exit 3) and stops after ended_parked", async () => {
+  const root = repo({ a: true, b: true, c: true });
+  const ran: string[] = [];
+  assert.equal(await runEach(root, ["specs/a", "specs/b", "specs/c"], runner({ "specs/a": "ended_incomplete" }, ran), () => {}), 3);
+  assert.deepEqual(ran, ["specs/a", "specs/b", "specs/c"]);
+  const ran2: string[] = [];
+  assert.equal(await runEach(root, ["specs/a", "specs/b", "specs/c"], runner({ "specs/a": "ended_incomplete", "specs/b": "ended_parked" }, ran2), () => {}), 2);
+  assert.deepEqual(ran2, ["specs/a", "specs/b"]);
+});
+
+test("runEach exit code is the most severe: 1 > 2 > 3 > 0", async () => {
+  const root = repo({ a: true, b: true });
+  const run = (a: Run["status"], b: Run["status"]) => runEach(root, ["specs/a", "specs/b"], runner({ "specs/a": a, "specs/b": b }, []), () => {});
+  assert.equal(await run("ended_incomplete", "finished"), 3);
+  assert.equal(await run("ended_incomplete", "ended_parked"), 2);
+  assert.equal(await run("ended_incomplete", "stopped"), 1);
+  assert.equal(await run("finished", "finished"), 0);
+});

@@ -19,7 +19,7 @@ export async function setupSupervisor(o: { maxParallelPackages?: number; maxAtte
   const run: Run = {
     id: "r", featureDir: "specs/f", repoRoot: repo, baseBranch: "main", baseShaAtStart: "s", status: "running",
     config: { defaultModel: "m", maxParallelPackages: o.maxParallelPackages ?? 3, supervisorIntervalMinutes: 5, stuckThresholdMinutes: 10,
-      maxReviewCycles: 3, maxAcceptanceRejections: 3, maxAttempts: o.maxAttempts ?? 3, dashboardPort: 1,
+      maxReviewCycles: 3, maxAcceptanceRejections: 3, maxAttempts: o.maxAttempts ?? 3, maxFeatureReviewRounds: 2, dashboardPort: 1,
       t3: { providerInstance: "p", endpoint: "e", tokenFile: "t" } },
     startedAt: "x", t3: { projectId: "P", groupId: "G", providerInstance: "p" }, pendingDeliveries: [], agents: [], packages: [],
     tasks: [["T001", false, ""], ["T002", true, ""], ["T003", false, "US1"]].map(([id, parallel, story]) =>

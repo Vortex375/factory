@@ -16,7 +16,7 @@ async function fake(statusSeq: string[]) {
         calls.push({ name, args });
         let out: any = {};
         if (name === "t3_thread_launch") out = { threadId: "th1", link: "t3://th1" };
-        if (name === "t3_project_list") out = { projects: [{ projectId: "p1", workspaceRoot: "/repo" }] };
+        if (name === "t3_project_list") out = args.cursor === "c2" ? { projects: [{ projectId: "p1", workspaceRoot: "/repo" }] } : { projects: [{ projectId: "p0", workspaceRoot: "/other" }], nextCursor: "c2" }; // T3 pages its list
         if (name === "t3_thread_read") out = args.view === "messages"
           ? { items: args.afterPosition === undefined ? [{ position: 0 }, { position: 3 }] : [{ position: 5 }], hasMore: args.afterPosition === undefined }
           : { thread: { status: statusSeq.shift() ?? "idle", title: "T", activeRunId: "run1" } };
@@ -41,7 +41,8 @@ const host = (endpoint: string, token = "tok") =>
 test("launch, send, rename, project", async () => {
   const f = await fake([]);
   const h = host(f.endpoint);
-  assert.equal(await h.ensureProject("/repo"), "p1");
+  assert.equal(await h.ensureProject("/repo"), "p1"); // found on the second page, not created again
+  assert.equal(f.calls.filter((c) => c.name === "t3_project_create").length, 0);
   const base = { projectId: "p1", title: "WP01 - Dev", model: "m", groupId: await h.ensureGroup("Factory · run-1") };
   assert.deepEqual(await h.launch({ ...base, worktreePath: "/repo" }), { threadId: "th1", link: "t3://th1" });
   await h.launch({ ...base, worktreePath: "/wt" });

@@ -8,6 +8,7 @@ import { createToolDispatcher } from "../../src/core/tools/index.ts";
 import type { Message, Role, Run } from "../../src/core/types.ts";
 import { createFakeClock } from "./clock.ts";
 import { FakeHost } from "./fake-host.ts";
+import { allDone } from "./ledger.ts";
 import { commitFiles, createTempRepo } from "./git.ts";
 
 export async function setupRun(o: { maxReviewCycles?: number } = {}) {
@@ -21,7 +22,7 @@ export async function setupRun(o: { maxReviewCycles?: number } = {}) {
   const run: Run = {
     id: "r", featureDir: "specs/f", repoRoot: repo, baseBranch: "main", baseShaAtStart: "s", status: "running",
     config: { defaultModel: "m", maxParallelPackages: 3, supervisorIntervalMinutes: 5, stuckThresholdMinutes: 10,
-      maxReviewCycles: o.maxReviewCycles ?? 3, maxAcceptanceRejections: 3, maxAttempts: 3, dashboardPort: 0,
+      maxReviewCycles: o.maxReviewCycles ?? 3, maxAcceptanceRejections: 3, maxAttempts: 3, maxFeatureReviewRounds: 2, dashboardPort: 0,
       t3: { providerInstance: "p", endpoint: "e", tokenFile: "t" } },
     startedAt: "x", t3: { projectId: "P", groupId: "G", providerInstance: "p" }, pendingDeliveries: [], agents: [],
     tasks: ["T001", "T002", "T003"].map((id) => ({ id, done: false, parallel: false, phase: "Phase 1: A", text: id })),
@@ -49,7 +50,7 @@ export async function setupRun(o: { maxReviewCycles?: number } = {}) {
     await call("implementor", "handoff_to_review", { summary: "done" });
     await call("reviewer", "review_verdict", { verdict: "approve", summary: "ok" });
   }
-  const complete = () => call("acceptor", "complete_package", { summary: "ok", evidence: "ran npm test: pass", uiTesting: "not_applicable", notApplicableReason: "library" });
+  const complete = () => call("acceptor", "complete_package", { summary: "ok", evidence: "ran npm test: pass", uiTesting: "not_applicable", notApplicableReason: "library", tasks: allDone(state.run, "WP01") });
   const msgs = () => readJsonl<Message>(paths.messages);
-  return { dispatch, router, repo, wt, host, state, att, call, idOf, commit, toAccepting, complete, msgs, board: () => readBoard(paths, "WP01"), write: (f: string, c: string) => { mkdirSync(join(repo, f, ".."), { recursive: true }); writeFileSync(join(repo, f), c); } };
+  return { dispatch, router, repo, wt, host, ledger: paths.ledger, state, att, call, idOf, commit, toAccepting, complete, msgs, board: () => readBoard(paths, "WP01"), write: (f: string, c: string) => { mkdirSync(join(repo, f, ".."), { recursive: true }); writeFileSync(join(repo, f), c); } };
 }

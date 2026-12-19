@@ -5,8 +5,10 @@ import type { Effect } from "../machine.ts";
 import { ROLE_TOOLS, TOOLS } from "../schemas.ts";
 import { appendAction, appendMessage, saveState } from "../store.ts";
 import { acceptor } from "./acceptor.ts";
+import { startIfDue } from "../featureReview.ts";
 import { common, worktreeOf } from "./common.ts";
 import type { Handler, Rejection, ToolCtx } from "./common.ts";
+import { featureReviewer } from "./featureReviewer.ts";
 import { implementor } from "./implementor.ts";
 import { reviewer } from "./reviewer.ts";
 
@@ -32,7 +34,7 @@ function validate(name: string, params: Record<string, unknown>): string | undef
 
 /** `extra` handlers (supervisor tools, T026) are merged over the built-in ones. */
 export function createToolDispatcher(ctx: ToolCtx, extra: Record<string, Handler> = {}) {
-  const handlers: Record<string, Handler> = { ...common, ...implementor, ...reviewer, ...acceptor, ...extra };
+  const handlers: Record<string, Handler> = { ...common, ...implementor, ...reviewer, ...acceptor, ...featureReviewer, ...extra };
   const iso = () => new Date(ctx.clock.now()).toISOString();
   // ponytail: calls are serialized (handler + save); effects (host I/O) run after the turn is released.
   let turn: Promise<unknown> = Promise.resolve();
@@ -53,7 +55,7 @@ export function createToolDispatcher(ctx: ToolCtx, extra: Record<string, Handler
     const att = wp && currentAttempt(wp);
     const handler = handlers[name];
     if (!handler) return rej(`${name} is not implemented`, wp?.id);
-    if (agent.role !== "supervisor" && (!wp || !att)) return rej(`no attempt for ${agent.packageId}`, wp?.id);
+    if (agent.role !== "supervisor" && agent.role !== "featureReviewer" && (!wp || !att)) return rej(`no attempt for ${agent.packageId}`, wp?.id);
 
     const now = iso();
     let out: Awaited<ReturnType<Handler>>;
@@ -66,7 +68,17 @@ export function createToolDispatcher(ctx: ToolCtx, extra: Record<string, Handler
       const { effects = [], ...r } = out as Rejection;
       return { res: r, effects };
     }
-    if (out.run) { ctx.state.run = out.run; saveState(ctx.paths, out.run); }
+    let effects = out.effects ?? [];
+    if (out.run) {
+      ctx.state.run = out.run;
+      saveState(ctx.paths, out.run);
+    }
+    // Every package change ends here, so this is where a due feature review round starts. Checked after every
+    // successful call (due() is cheap), so a round whose start failed is retried, e.g. on the Supervisor's next status_report.
+    try {
+      const round = startIfDue(ctx.state.run, ctx.repoRoot, ctx.paths, now);
+      if (round) { ctx.state.run = round.run; saveState(ctx.paths, round.run); effects = [...effects, ...round.effects]; }
+    } catch (e) { console.error(`feature review start: ${(e as Error).message}`); }
     appendMessage(ctx.paths, {
       id: randomUUID(), at: now, from: { role: agent.role, agentId: agent.id }, to: { role: "supervisor" },
       packageId: wp?.id, attempt: att?.n, kind: name === "board_post" ? "note" : "event",
@@ -75,7 +87,7 @@ export function createToolDispatcher(ctx: ToolCtx, extra: Record<string, Handler
     if (agent.role === "supervisor") {
       appendAction(ctx.paths, { at: now, action: name, packageId: params.packageId as string | undefined, agentId: agent.id, reason: String(params.reason ?? ""), details: params });
     }
-    return { res: { ok: true, ...out.result }, effects: out.effects ?? [] };
+    return { res: { ok: true, ...out.result }, effects };
   }
 
   async function dispatch(threadId: string, name: string, params: Record<string, unknown> = {}): Promise<ToolResult> {

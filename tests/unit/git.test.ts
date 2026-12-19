@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addWorktree, attemptBranch, branchClash, currentBranch, deleteBranch, ensureExcluded, headSha, isClean, removeWorktree, worktreePath } from "../../src/core/git.ts";
+import { addDetachedWorktree, addWorktree, changedFiles, attemptBranch, branchClash, currentBranch, deleteBranch, ensureExcluded, headSha, isClean, removeWorktree, worktreePath } from "../../src/core/git.ts";
 import { commitFiles, createTempRepo, git } from "../helpers/git.ts";
 
 test("ensureExcluded is idempotent", () => {
@@ -59,4 +59,15 @@ test("branchClash names a branch that blocks the factory's branch names, and not
   commitFiles(fresh, { "a.txt": "a\n" }, "base");
   git(fresh, "branch", "factory");
   assert.equal(branchClash(fresh, "r"), "factory");
+});
+
+test("addDetachedWorktree and changedFiles", () => {
+  const repo = createTempRepo();
+  const base = headSha(repo);
+  const wt = join(repo, ".factory/r1/worktrees/feature-r1");
+  addDetachedWorktree(repo, wt, base);
+  assert.equal(currentBranch(wt), "HEAD");
+  assert.deepEqual(changedFiles(wt, base), []);
+  commitFiles(wt, { "a.txt": "x", "d/b.txt": "y" });
+  assert.deepEqual(changedFiles(wt, base), ["a.txt", "d/b.txt"]);
 });

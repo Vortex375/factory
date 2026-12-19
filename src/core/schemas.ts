@@ -31,6 +31,20 @@ const findings = (withSeverity: boolean): Schema => ({
   ),
 });
 
+const requirements: Schema = {
+  type: "array",
+  description: "One entry per requirement assigned to the package (see the brief). Required when the package has requirements.",
+  items: obj(
+    {
+      id: str("Requirement id, e.g. FR-001."),
+      status: { enum: ["met", "not_met", "not_verifiable"] },
+      evidence: str("Required for met: what you exercised and observed (at least 10 characters)."),
+      reason: str("Required for not_met and not_verifiable."),
+    },
+    ["id", "status"],
+  ),
+};
+
 export const TOOLS: Record<string, ToolSchema> = {
   // All package roles
   board_read: {
@@ -45,11 +59,27 @@ export const TOOLS: Record<string, ToolSchema> = {
     description: "Show your package's phase, review/acceptance cycle counts, current agent per role, and open findings.",
     parameters: obj({}),
   },
+  request_decision: {
+    description:
+      "Ask the Supervisor to decide a product or spec question you must not decide alone (e.g. a requirement that cannot be met, a task that cannot be completed). Returns {requestId}; the decision arrives as a message. The same open question is not recorded twice.",
+    parameters: obj({
+      question: str("The question, specific enough to answer."),
+      context: str("What you found and why you cannot decide it."),
+      options: { type: "array", description: "Options you see, if any.", items: { type: "string" } },
+      packageId: str("Supervisor only: the package the question is about. Package roles always ask about their own package."),
+      reason: str("Supervisor only: logged for the audit trail."),
+      requirementIds: { type: "array", description: "Requirement ids the question concerns.", items: { type: "string" } },
+      taskIds: { type: "array", description: "Task ids the question concerns.", items: { type: "string" } },
+    }, ["question", "context"]),
+  },
   // Implementor
   handoff_to_review: {
     description:
       "Hand your work to the Reviewer. Only valid in phase 'implementing' and only when the worktree is clean (commit everything first). Summarise what changed and how you tested it.",
-    parameters: obj({ summary: str("What changed and how it was tested.") }, ["summary"]),
+    parameters: obj({
+      summary: str("What changed and how it was tested."),
+      releaseNotes: str("Optional: what must be released or deployed together with this change (migrations, flags, configuration, ordering)."),
+    }, ["summary"]),
   },
   // Reviewer
   review_verdict: {
@@ -61,6 +91,12 @@ export const TOOLS: Record<string, ToolSchema> = {
           verdict: { enum: ["approve", "changes"] },
           summary: str("Review summary."),
           findings: findings(true),
+          requirements,
+          unplannedFiles: {
+            type: "array",
+            description: "Changed files no task names (listed in the handoff), each with why it belongs. An approve needs every one justified here or named in a finding.",
+            items: obj({ path: str("The file."), justification: str("Why this change belongs in the package.") }, ["path", "justification"]),
+          },
         },
         ["verdict", "summary"],
       ),
@@ -90,9 +126,37 @@ export const TOOLS: Record<string, ToolSchema> = {
         evidence: str("What was exercised: commands, browser/emulator steps, observed results."),
         uiTesting: { enum: ["performed", "not_applicable"] },
         notApplicableReason: str("Required when uiTesting is not_applicable."),
+        requirements,
+        tasks: {
+          type: "array",
+          description: "One entry per task of the package: done, or not done with a reason. A not-done task needs a Supervisor decision that allows it to stay open (request_decision).",
+          items: obj({ id: str("Task id."), done: { type: "boolean" }, reason: str("Required when done is false.") }, ["id", "done"]),
+        },
       },
-      ["summary", "evidence", "uiTesting"],
+      ["summary", "evidence", "uiTesting", "tasks"],
     ),
+  },
+  // Feature reviewer
+  feature_review_read: {
+    description: "Read the brief of your feature review round again: spec and contracts, requirement statuses, packages, merge commits, earlier rounds and how their findings were resolved.",
+    parameters: obj({}),
+  },
+  feature_review_verdict: {
+    description:
+      "Submit the verdict of your feature review round, once. Report every finding, minor ones too, each with locations (path or path:line). An empty findings list means the feature passed. Optionally list release notes (what must be released or deployed together). Your session ends after this call.",
+    parameters: obj({
+      summary: str("Review summary."),
+      findings: {
+        type: "array",
+        description: "May be empty.",
+        items: obj({
+          severity: { enum: ["major", "minor"] },
+          text: str("The finding."),
+          locations: { type: "array", items: { type: "string" }, description: "Files, as path or path:line. A finding may span several packages." },
+        }, ["severity", "text", "locations"]),
+      },
+      releaseNotes: { type: "array", items: { type: "string" }, description: "Things to release or deploy together, or in a given order." },
+    }, ["summary", "findings"]),
   },
   // Supervisor (all require reason)
   status_report: sup("Get the current run status report on demand (same as the periodic one)."),
@@ -110,7 +174,7 @@ export const TOOLS: Record<string, ToolSchema> = {
     ["packageId"],
   ),
   plan_packages: sup(
-    "Submit the work package plan. Only at run start, or to re-plan packages still in state 'planned'. Every open task must appear in exactly one package; dependsOn ids must exist; the graph must be acyclic.",
+    "Submit the work package plan. Only at run start, or to re-plan packages still in state 'planned'. Every open task must appear in exactly one package; when the spec has requirements, every requirement must be in some package's requirementIds or in outOfScope with a reason; dependsOn ids must exist; the graph must be acyclic.",
     {
       packages: {
         type: "array",
@@ -122,9 +186,26 @@ export const TOOLS: Record<string, ToolSchema> = {
             taskIds: { type: "array", items: { type: "string" } },
             dependsOn: { type: "array", items: { type: "string" } },
             groupingReason: str("Why these tasks belong together."),
+            requirementIds: { type: "array", items: { type: "string" }, description: "Requirement ids (FR-001, US1-AS2, contracts/x.md) this package must satisfy. May overlap with other packages." },
+            fixes: { type: "array", items: { type: "string" }, description: "After a feature review: ids (R1-F1) of its unresolved findings this package fixes. Such a package may have empty taskIds; every other package needs at least one task." },
           },
           ["id", "title", "brief", "taskIds", "dependsOn", "groupingReason"],
         ),
+      },
+      outOfScope: {
+        type: "array",
+        description: "Requirements deliberately not built in this run.",
+        items: obj({ id: str("Requirement id."), reason: str("Why it is out of scope.") }, ["id", "reason"]),
+      },
+      verification: {
+        type: "array",
+        description: "Required when the spec has success criteria or scenarios that are not out of scope: exactly one entry for each. A re-plan may omit it to keep the stored entries.",
+        items: obj({
+          requirementId: str("A success criterion or scenario id."),
+          method: { enum: ["test", "manual", "measurement"] },
+          needs: { type: "array", items: { type: "string" }, description: "What verification requires (services, devices, accounts, data)." },
+          gaps: { type: "array", items: { type: "string" }, description: "The needs the verification environment cannot provide; must be a subset of needs." },
+        }, ["requirementId", "method", "needs", "gaps"]),
       },
     },
     ["packages"],
@@ -163,26 +244,41 @@ export const TOOLS: Record<string, ToolSchema> = {
     { packageId },
     ["packageId"],
   ),
+  decide: sup(
+    "Decide a request from an agent (requestId), or record a product decision of your own. Always give reasoning: every decision is reported to the user. Waivers and open tasks are only possible through this tool.",
+    {
+      requestId: str("The open request to answer, e.g. D001. Omit for a decision on your own initiative."),
+      choice: str("What is decided."),
+      reasoning: str("Why."),
+      waiveRequirements: { type: "array", description: "Requirement ids assigned to the package that need not be met.", items: { type: "string" } },
+      allowOpenTasks: { type: "array", description: "Task ids of the package that may stay open.", items: { type: "string" } },
+      packageId: str("Required without requestId when waivers or open tasks are given."),
+      gapRequirementIds: { type: "array", description: "Requirement ids whose verification gaps this decision settles (verify partially, use a substitute, or mark not verifiable, with the reason).", items: { type: "string" } },
+      findingIds: { type: "array", description: "Unresolved findings (R1-F1) of the last feature review that this decision resolves without a fix.", items: { type: "string" } },
+    },
+    ["choice", "reasoning"],
+  ),
   log_decision: sup("Record a decision, e.g. why capacity was left unused.", {
     text: str("The decision."),
     packageId,
   }, ["text"]),
   finish_run: sup(
-    "Finish the run. Only valid when every package is merged or no package can move. Writes report.md.",
+    "Finish the run. Only valid when every package is merged or no package can move, and the feature review is done with every finding resolved (or its round limit reached). Writes report.md.",
     { report: str("Final report in markdown.") },
     ["report"],
   ),
 };
 
-const PACKAGE_TOOLS = ["board_read", "board_post", "package_status"];
+const PACKAGE_TOOLS = ["board_read", "board_post", "package_status", "request_decision"];
 
 export const ROLE_TOOLS: Record<Role, string[]> = {
   supervisor: [
     "status_report", "list_agents", "read_transcript", "inspect_package", "plan_packages", "start_attempt",
     "replace_agent", "nudge_agent", "amend_brief", "fail_attempt", "park_package", "verify_package",
-    "cleanup_package", "log_decision", "finish_run",
+    "cleanup_package", "log_decision", "decide", "request_decision", "finish_run",
   ],
   implementor: [...PACKAGE_TOOLS, "handoff_to_review"],
   reviewer: [...PACKAGE_TOOLS, "review_verdict"],
   acceptor: [...PACKAGE_TOOLS, "acceptance_verdict", "sync_with_base", "complete_package"],
+  featureReviewer: ["feature_review_read", "feature_review_verdict", "request_decision"],
 };

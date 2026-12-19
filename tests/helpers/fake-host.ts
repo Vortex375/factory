@@ -19,6 +19,7 @@ export class FakeHost implements SessionHost {
   threads = new Map<string, FakeThread>();
   unavailable = false;
   launchDelayMs = 0; // > 0 makes launches take real time, so parallel launches overlap like on T3
+  onTerminate?: (threadId: string) => Promise<void> | void; // runs while T3 is still stopping the thread
   private n = 0;
 
   private rec(method: string, ...args: unknown[]) {
@@ -65,6 +66,8 @@ export class FakeHost implements SessionHost {
   }
   async terminate(threadId: string) {
     this.rec("terminate", threadId);
+    Object.assign(this.get(threadId), { running: false, interrupted: true }); // T3 interrupts the run first
+    await this.onTerminate?.(threadId);
     Object.assign(this.get(threadId), { alive: false, running: false, archived: true });
   }
 

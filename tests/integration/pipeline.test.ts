@@ -9,7 +9,9 @@ import { startRun } from "../../src/core/run.ts";
 import { loadSnapshot, runPaths } from "../../src/core/store.ts";
 import { parseTasks } from "../../src/core/tasks.ts";
 import type { Role } from "../../src/core/types.ts";
+import { allDone, planWithAll, reportFor } from "../helpers/ledger.ts";
 import { FakeHost } from "../helpers/fake-host.ts";
+import { cleanFeatureReview } from "../helpers/feature-review.ts";
 import { commitFiles, createTempRepo, git } from "../helpers/git.ts";
 
 const fixture = join(import.meta.dirname, "..", "fixtures", "sample-001");
@@ -50,10 +52,10 @@ test("two packages go implement -> review -> fix -> approve -> accept -> merge, 
     assert.equal(r.ok, true, JSON.stringify(r));
     return r;
   };
-  await s("plan_packages", { packages: [
+  await s("plan_packages", planWithAll(h.state.run, [
     { id: "WP01", title: "Greeter core", brief: "setup + CLI", taskIds: ["T001", "T002", "T003"], dependsOn: [], groupingReason: "setup and US1" },
     { id: "WP02", title: "Page and polish", brief: "page, version, readme", taskIds: ["T004", "T005", "T006", "T007", "T008"], dependsOn: [], groupingReason: "US2, US3, polish" },
-  ] });
+  ]));
   for (const id of ["WP01", "WP02"]) await s("start_attempt", { packageId: id, mode: "fresh" });
 
   for (const [wp, file] of [["WP01", "a.txt"], ["WP02", "b.txt"]]) {
@@ -62,20 +64,21 @@ test("two packages go implement -> review -> fix -> approve -> accept -> merge, 
     commitFiles(wt, { [file]: "v1\n" }, `${wp} work`);
     assert.equal((await call(impl, "handoff_to_review", { summary: "done" })).ok, true);
     const rev = agent("reviewer", wp);
-    assert.equal((await call(rev, "review_verdict", { verdict: "changes", summary: "nits", findings: [{ severity: "minor", text: "rename" }] })).ok, true);
+    assert.equal((await call(rev, "review_verdict", { verdict: "changes", summary: "nits", findings: [{ severity: "minor", text: "rename" }], requirements: reportFor(h.state.run, wp), unplannedFiles: [{ path: file, justification: "marker file of the scripted run" }] })).ok, true);
     commitFiles(wt, { [file]: "v2\n" }, `${wp} fix`);
     assert.equal((await call(impl, "handoff_to_review", { summary: "fixed" })).ok, true);
-    assert.equal((await call(rev, "review_verdict", { verdict: "approve", summary: "ok" })).ok, true);
+    assert.equal((await call(rev, "review_verdict", { verdict: "approve", summary: "ok", requirements: reportFor(h.state.run, wp), unplannedFiles: [{ path: file, justification: "marker file of the scripted run" }] })).ok, true);
   }
   for (const wp of ["WP01", "WP02"]) {
     const acc = agent("acceptor", wp);
     assert.equal((await call(acc, "sync_with_base")).ok, true);
-    const r = await call(acc, "complete_package", { summary: "ok", evidence: "ran node --test: pass", uiTesting: "not_applicable", notApplicableReason: "library" });
+    const r = await call(acc, "complete_package", { summary: "ok", evidence: "ran node --test: pass", uiTesting: "not_applicable", notApplicableReason: "library", requirements: reportFor(h.state.run, wp), tasks: allDone(h.state.run, wp) });
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal((await s("verify_package", { packageId: wp })).pass, true);
     await s("cleanup_package", { packageId: wp });
   }
   assert.equal(h.state.run.status, "running");
+  await cleanFeatureReview(() => h.state.run, call);
   await s("finish_run", { report: "# Report\nall merged" });
   const end = await h.done;
   assert.equal(end.status, "finished");

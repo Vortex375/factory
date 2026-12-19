@@ -65,3 +65,18 @@ In the scripted integration test `tests/integration/thorough-verification.test.t
 The sample repo has `AGENTS.md` (created by `scripts/make-sample-repo.sh`).
 
 **Expected**: every brief lists `AGENTS.md` under Standards documents. With `"standards": ["docs/style.md"]` in config and that file missing, `factory doctor` shows a `✗` naming it.
+
+## Results
+
+**Run on 2026-12-19:** T3 Code 0.1.16, pi 1.8.0, all roles on `openrouter/qwen/qwen4-35b-a3b`.
+
+| § | Result | Notes |
+|---|---|---|
+| 1 | ✅ | 187/187 tests pass, typecheck clean. |
+| 2 | ✅ with bugs fixed | In three live runs, the feature review started by itself once the last package merged. A `Feature - Reviewer` thread reviewed the whole range, wrote `boards/FEATURE.md`, and `finish_run` succeeded only after its verdict. Every round had no findings, so the fix-package and round-2 path ran only in `tests/integration/thorough-verification.test.ts`. Bugs found: the reviewer was reported as crashed right after its verdict (the terminate race, fixed in the router), and the brief named a `contracts/` folder for features without one. |
+| 3 | ⚠️ not provoked | The Implementor prompt was told to duplicate the greeting format. The Implementor noticed the conflict with FR-001 and raised a decision request. The Supervisor decided for the spec, so the shared format was kept and there was nothing left for the feature review to catch. The factory behaved correctly, but the cross-package finding was not exercised live. It is covered by the integration test. |
+| 4 | ✅ | With `"verification": "No browser is available…"`, the Supervisor flagged the page scenarios as gaps. `start_attempt` for the page package was rejected until `decide` settled them. The gaps and the decision are in `report.md` § Verification gaps. The Acceptor did have a browser on this machine and reported the scenarios `met` with browser evidence, which FR-024 allows. Without any `verification` config (the 002 §5 run), the Supervisor also flagged the browser gaps on its own. |
+| 5 | ✅ | The handoff listed `tests/page.test.js (unplanned)`, and the approval addressed it. The rejection path is covered by the integration test. |
+| 6 | ✅ | Every brief and the report list `AGENTS.md` under Standards documents. `doctor` reports a missing configured path (`tests/unit/doctor.test.ts`). |
+
+The plan rules (requirement assignment, verification entries, gaps as a subset of needs) took the Supervisor 2–3 tries per run. Each rejection named the problem.

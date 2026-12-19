@@ -16,7 +16,7 @@ function setup(attempt = 2) {
   const run: Run = {
     id: "r", featureDir: "f", repoRoot: root, baseBranch: "main", baseShaAtStart: "s", status: "running",
     config: { defaultModel: "m", models: { reviewer: "mr" }, maxParallelPackages: 3, supervisorIntervalMinutes: 5, stuckThresholdMinutes: 10,
-      maxReviewCycles: 3, maxAcceptanceRejections: 3, maxAttempts: 3, dashboardPort: 1, t3: { providerInstance: "p", endpoint: "e", tokenFile: "t" } },
+      maxReviewCycles: 3, maxAcceptanceRejections: 3, maxAttempts: 3, maxFeatureReviewRounds: 2, dashboardPort: 1, t3: { providerInstance: "p", endpoint: "e", tokenFile: "t" } },
     startedAt: "x", t3: { projectId: "P", groupId: "G", providerInstance: "p" }, tasks: [], pendingDeliveries: [], agents: [],
     packages: [{ id: "WP01", title: "Login", brief: "", amendments: [], taskIds: [], dependsOn: [], groupingReason: "", state: "in_progress",
       attempts: Array.from({ length: attempt }, (_, i) => ({ n: i + 1, mode: "fresh" as const, worktreePath: `/w${i + 1}`, branch: "b", baseShaAtStart: "s",

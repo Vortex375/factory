@@ -11,6 +11,9 @@ import { HostUnavailable, T3Host, readToken } from "./core/host.ts";
 import { login } from "./core/login.ts";
 import { runEach, startRun } from "./core/run.ts";
 import type { RunHandle } from "./core/run.ts";
+import { readLedger } from "./core/ledger.ts";
+import { unresolved } from "./core/featureReview.ts";
+import { counts } from "./core/report.ts";
 import { loadSnapshot, loadState, runPaths } from "./core/store.ts";
 
 const HELP = `Usage: factory <command> [options]
@@ -20,7 +23,7 @@ const HELP = `Usage: factory <command> [options]
   stop [<feature-dir>]   gracefully stop a running core
   doctor                 check the environment
 Options: --repo <dir> --json --model <m> --model-supervisor|-implementor|-reviewer|-acceptor <m>
-  --max-parallel <n> --interval <min> --stuck <min> --max-review <n> --max-accept <n> --max-attempts <n> --port <n>`;
+  --max-parallel <n> --interval <min> --stuck <min> --max-review <n> --max-accept <n> --max-attempts <n> --max-feature-review <n> --port <n>`;
 
 const str = { type: "string" } as const;
 const { values: v, positionals } = parseArgs({
@@ -28,7 +31,7 @@ const { values: v, positionals } = parseArgs({
   options: {
     repo: str, json: { type: "boolean" }, help: { type: "boolean", short: "h" }, model: str,
     "model-supervisor": str, "model-implementor": str, "model-reviewer": str, "model-acceptor": str,
-    "max-parallel": str, interval: str, stuck: str, "max-review": str, "max-accept": str, "max-attempts": str, port: str,
+    "max-parallel": str, interval: str, stuck: str, "max-review": str, "max-accept": str, "max-attempts": str, "max-feature-review": str, port: str,
   },
 });
 const [cmd, arg] = positionals;
@@ -47,7 +50,7 @@ function overrides() {
   return {
     ...(v.model ? { defaultModel: v.model } : {}), ...(Object.keys(models).length ? { models } : {}),
     ...set("maxParallelPackages", "max-parallel"), ...set("supervisorIntervalMinutes", "interval"), ...set("stuckThresholdMinutes", "stuck"),
-    ...set("maxReviewCycles", "max-review"), ...set("maxAcceptanceRejections", "max-accept"), ...set("maxAttempts", "max-attempts"),
+    ...set("maxReviewCycles", "max-review"), ...set("maxAcceptanceRejections", "max-accept"), ...set("maxAttempts", "max-attempts"), ...set("maxFeatureReviewRounds", "max-feature-review"),
     ...set("dashboardPort", "port"),
   };
 }
@@ -77,7 +80,11 @@ async function run(): Promise<number> {
     if (sup?.link) console.log(`Supervisor: ${sup.link}`);
     const end = await h.done;
     await h.stop();
-    console.log(`Run ${end.id} ${end.status}`);
+    const c = counts(end, readLedger(runPaths(repoRoot, end.id)));
+    const part = (n: number | undefined, what: string) => (n ? [`${n} ${what}`] : []);
+    const detail = end.status === "ended_incomplete"
+      ? ` (${[...part(c.openTasks, "open tasks"), ...part(c.byStatus.not_verifiable, "not verified"), ...part(c.byStatus.waived, "waived"), ...part(c.byStatus.pending, "pending"), ...part(c.openDecisions, "open decisions")].join(", ")})` : "";
+    console.log(`Run ${end.id} ${end.status}${detail}`);
     return end;
   });
 }
@@ -91,6 +98,13 @@ function status(): number {
     const a = p.attempts.at(-1);
     console.log(`  ${p.id}  ${p.state.padEnd(11)} ${a ? `attempt ${a.n}  ${a.phase.padEnd(12)} review ${a.reviewCycles}  accept-rej ${a.acceptanceRejections}` : ""}  ${p.title}`);
   }
+  const c = counts(run, readLedger(runPaths(repoRoot, run.id)));
+  if (run.requirements?.length) console.log(`Requirements: ${Object.entries(c.byStatus).map(([k, n]) => `${n} ${k}`).join(", ")}`);
+  const fr = run.featureReviews?.at(-1);
+  if (fr) console.log(`Feature review: round ${fr.round} of ${run.config.maxFeatureReviewRounds} ${fr.state}${fr.state === "done" ? `, ${fr.findings.length} finding(s), ${unresolved(run).length} unresolved` : ""}`);
+  const gaps = (run.verification ?? []).filter((e) => e.gaps.length);
+  if (gaps.length) console.log(`Verification gaps: ${gaps.length}, ${gaps.filter((e) => !e.gapDecisionId).length} undecided`);
+  console.log(`Open tasks: ${c.openTasks}; decision requests: ${c.openDecisions} open, ${c.decided} decided`);
   const active = run.agents.filter((a) => a.state !== "terminated");
   console.log(`Active agents: ${active.length ? active.map((a) => `${a.title} [${a.state}]`).join(", ") : "none"}`);
   console.log("Last supervisor actions:");
@@ -140,6 +154,9 @@ async function doctor(): Promise<number> {
       check(false, `T3 reachable at ${config.t3.endpoint}`, e instanceof HostUnavailable ? e.message : `cannot read token ${config.t3.tokenFile}: ${(e as Error).message}`);
     }
     try { validateModels(config); check(true, "configured models known to pi"); } catch (e) { check(false, "configured models", (e as Error).message); }
+    const missing = (config.standards ?? []).filter((f) => !existsSync(join(repoRoot, f)));
+    check(!missing.length, `standards documents exist (${(config.standards ?? []).length ? config.standards!.join(", ") : "auto-detected"})`, `missing: ${missing.join(", ")}`);
+    if (!config.verification) console.log("· no `verification` set in config: agents are not told how to verify against real services (optional)");
     check(true, "full-access runtime mode (launch passes runtimeMode full-access)");
     const ext = resolve(import.meta.dirname, "extension", "index.ts");
     let inst: any;

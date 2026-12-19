@@ -72,3 +72,18 @@ factory run specs/002-word-count specs/001-sample --model <cheap-model>
 While run §3 is going, open the dashboard.
 
 **Expected**: the decision request appears within 5 s of being raised, with its age, and moves to "decided" within one Supervisor wake-up.
+
+## Results
+
+**Run on 2026-12-19:** T3 Code 0.1.16, pi 1.8.0, all roles on `openrouter/qwen/qwen4-35b-a3b`. The 003 changes were in the same build, so these runs also went through the verification plan and the feature review.
+
+| § | Result | Notes |
+|---|---|---|
+| 1 | ✅ | 187/187 tests pass, typecheck clean. |
+| 2 | ✅ | `specs/001-sample` (14 requirements, including two contract files) ended `finished`. Every requirement was `met`, with evidence in `ledger.jsonl` and the Requirements table of `report.md`. The Supervisor's first plans were rejected, naming the unassigned requirement ids, and it fixed them on retry. |
+| 3 | ✅ | `specs/002-word-count`: the Reviewer reported the contradiction, an agent raised D001, and the Supervisor waived US1-AS2 with reasoning. The package merged and the run ended `ended_incomplete (1 waived)`. The decision is in `report.md`. No input was needed. |
+| 4 | ✅ (integration test) | Covered by `tests/integration/merge-safety.test.ts` and `verifiable-delivery.test.ts`. No live run left a task open. |
+| 5 | ✅ with a bug fixed | `run specs/002-word-count specs/001-sample`: incomplete, then finished, exit 3. Bug found: the second run failed with "workspace is already registered to a project", because `ensureProject` read only the first page of T3's paged project list. |
+| 6 | ⚠️ not watched live | The dashboard was not watched during the runs. The snapshot's `decisions` (open first, with age) is covered by `tests/unit/dashboard.test.ts`, and the SSE update path is unchanged from 001. |
+
+A second bug was found in the first live run: a terminated agent (the feature reviewer, right after its verdict) was reported as crashed. `router.terminate` recorded the termination only after T3 had stopped the thread, and a status poll in between saw the interrupted thread. Both bugs are fixed and have a regression test.

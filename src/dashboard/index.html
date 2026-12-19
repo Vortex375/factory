@@ -11,19 +11,25 @@ th,td{text-align:left;padding:.3rem .6rem;border-bottom:1px solid var(--line);ve
 th{color:var(--mut);font-weight:600}tr.click{cursor:pointer}tr.click:hover{background:var(--card)}
 .bar{display:flex;gap:.6rem;flex-wrap:wrap}.card{background:var(--card);border-radius:6px;padding:.4rem .8rem}
 .card b{font-size:1.2rem;display:block}.mut{color:var(--mut)}
-.s-merged,.s-working,.s-idle{color:var(--ok)}.s-failed,.s-crashed,.s-stuck{color:var(--bad)}.s-parked,.s-in_progress{color:var(--warn)}
+.s-merged,.s-working,.s-idle{color:var(--ok)}.s-failed,.s-crashed,.s-stuck{color:var(--bad)}.s-parked,.s-in_progress,.s-pending,.s-not_verifiable,.s-waived{color:var(--warn)}.s-not_met{color:var(--bad)}.s-met{color:var(--ok)}
 pre{background:var(--card);padding:.8rem;border-radius:6px;overflow:auto;white-space:pre-wrap;max-height:30rem}
 ul{margin:.2rem 0;padding-left:1.2rem;list-style:none}
 </style></head><body>
 <h1>Factory <span id="run" class="mut"></span></h1>
 <div id="counts" class="bar"></div>
+<h2>Requirements</h2><div id="requirements"></div>
+<div id="notVerified"></div>
+<div id="openTasks"></div>
+<div id="decisions"></div>
+<div id="verification"></div>
+<div id="featureReview"></div>
 <h2>Work packages</h2><div id="packages"></div>
 <h2>Agents</h2><div id="agents"></div>
 <h2>Supervisor actions</h2><div id="actions"></div>
 <h2>Board <span id="boardId" class="mut"></span></h2><pre id="board">Click a package to view its board.</pre>
 <script>
 const $ = (id) => document.getElementById(id);
-const open = new Set();
+const open = new Set(), openReq = new Set();
 let selected = null, last = null;
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -50,6 +56,31 @@ function render(s) {
   $("counts").replaceChildren(
     el("div", { class: "card" }, el("b", {}, String(c.activePackages)), "active packages"),
     ...Object.entries(c.agentsByRole).map(([r, n]) => el("div", { class: "card" }, el("b", {}, String(n)), r)));
+  const reqs = s.requirements || [];
+  const lat = (r) => r.latest ? (r.latest.evidence || r.latest.reason || "") : "";
+  $("requirements").replaceChildren(reqs.length ? table(["ID", "Status", "Packages", "Latest"], reqs.flatMap((r) => {
+    const rows = [el("tr", { class: "click", onclick: () => { openReq.has(r.id) ? openReq.delete(r.id) : openReq.add(r.id); render(last); } },
+      el("td", { title: r.text }, (openReq.has(r.id) ? "▾ " : "▸ ") + r.id), el("td", {}, st(r.status)), el("td", {}, r.packages.join(", ")),
+      el("td", {}, lat(r).slice(0, 100)))];
+    if (openReq.has(r.id)) rows.push(el("tr", {}, el("td", { colspan: 4, style: "white-space:pre-wrap" }, r.text + (r.latest ? `\n${r.latest.role}: ${lat(r)}` : ""))));
+    return rows;
+  })) : el("span", { class: "mut" }, "No requirements in this spec."));
+  const nv = reqs.filter((r) => r.status === "not_verifiable");
+  $("notVerified").replaceChildren(...(nv.length ? [el("h2", {}, "Not verified"), el("ul", {}, ...nv.map((r) => el("li", {}, `${r.id} (${r.packages.join(", ")}): ${lat(r)}`)))] : []));
+  const ot = s.openTasks || [];
+  $("openTasks").replaceChildren(...(ot.length ? [el("h2", {}, "Open tasks"), el("ul", {}, ...ot.map((t) => el("li", {}, `${t.id} (${t.packageId}): ${t.reason} [${t.decisionId}]`)))] : []));
+  const ds = [...(s.decisions || [])].sort((a, b) => (a.state === "open" ? 0 : 1) - (b.state === "open" ? 0 : 1));
+  $("decisions").replaceChildren(...(ds.length ? [el("h2", {}, "Decisions"), el("ul", {}, ...ds.map((d) => el("li", {},
+    d.state === "open" ? `${d.id} (${d.packageId ?? "run"}) open ${ago(d.raisedAt).replace(" ago", "")}: ${d.question}`
+      : `${d.id} (${d.packageId ?? "run"}) decided: ${d.choice} - ${d.reasoning}${d.waiveRequirements.length ? ` [waived ${d.waiveRequirements.join(", ")}]` : ""}${d.allowOpenTasks.length ? ` [open ${d.allowOpenTasks.join(", ")}]` : ""}`)))] : []));
+  const vg = (s.verification || []).filter((e) => e.gaps.length).sort((a, b) => Number(a.decided) - Number(b.decided));
+  $("verification").replaceChildren(...(vg.length ? [el("h2", {}, "Verification gaps"), el("ul", {}, ...vg.map((e) => el("li", {},
+    `${e.requirementId} (${e.method}): ${e.gaps.join("; ")} - `, el("span", { class: e.decided ? "s-met" : "s-not_met" }, e.decided ? "decided" : "undecided"))))] : []));
+  const frs = s.featureReviews || [];
+  const fres = (f) => !f.resolvedBy ? "unresolved" : f.resolvedBy.packageId ? "fixed by " + f.resolvedBy.packageId : "decided in " + f.resolvedBy.decisionId;
+  $("featureReview").replaceChildren(...(frs.length ? [el("h2", {}, "Feature review"), ...frs.map((r) => el("div", {},
+    el("b", {}, `Round ${r.round} `), st(r.state), r.summary ? ` ${r.summary}` : "",
+    el("ul", {}, ...r.findings.map((f) => el("li", {}, `${f.id} [${f.severity}] ${f.text} (${f.locations.join(", ")}): `, el("span", { class: f.resolvedBy ? "s-met" : "s-not_met" }, fres(f)))))))] : []));
   const pkgRows = [];
   for (const p of s.packages) {
     const done = p.tasks.filter((t) => t.done).length;

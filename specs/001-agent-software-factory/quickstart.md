@@ -92,8 +92,7 @@ The sample's second feature contains a deliberately contradictory acceptance cri
 - Attempt 1 fails and the board shows the open major findings.
 - The Supervisor records an investigation and amends the brief.
 - Attempt 2 starts with three new threads (`… (attempt 2)`) and fails.
-- The package is parked with a write-up.
-- The run ends with `ended_parked` and exit code 2.
+- Either the package is parked with a write-up and the run ends `ended_parked` (exit 2), or the Supervisor waives the contradictory requirement and the run ends `ended_incomplete` (exit 3) with the waiving decision listed in `report.md`. Both pass.
 
 ## 6. Dashboard (US6, SC-006, SC-009)
 

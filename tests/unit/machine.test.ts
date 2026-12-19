@@ -6,7 +6,7 @@ import * as m from "../../src/core/machine.ts";
 const NOW = "2026-01-01T00:00:00Z";
 const config = {
   defaultModel: "x", maxParallelPackages: 2, supervisorIntervalMinutes: 5, stuckThresholdMinutes: 10,
-  maxReviewCycles: 2, maxAcceptanceRejections: 2, maxAttempts: 2, dashboardPort: 1,
+  maxReviewCycles: 2, maxAcceptanceRejections: 2, maxAttempts: 2, maxFeatureReviewRounds: 2, dashboardPort: 1,
   t3: { providerInstance: "p", endpoint: "e", tokenFile: "t" },
 };
 const att = (o: Partial<Attempt> = {}): Attempt => ({
@@ -270,4 +270,16 @@ test("setAgentState updates state; unknown agent rejected", () => {
   const out = m.setAgentState([A({})], "a1", "stuck", NOW);
   assert.ok(Array.isArray(out) && out[0].state === "stuck");
   assert.ok(!Array.isArray(m.setAgentState([], "a1", "stuck", NOW)));
+});
+
+test("reviewVerdict: a not_met requirement becomes a major finding first, even on approve", () => {
+  const r = m.reviewVerdict(active("reviewing"), "WP01", "reviewer", {
+    verdict: "approve", summary: "ok", head: "h1", findings: [{ severity: "minor", text: "nit" }],
+    requirements: [{ id: "FR-001", status: "met", evidence: "ran it, fine" }, { id: "FR-002", status: "not_met", reason: "no goodbye" }],
+  }, NOW);
+  assert.ok(r.ok);
+  const a = r.run.packages[0].attempts[0];
+  assert.equal(a.phase, "implementing");
+  assert.deepEqual(a.openFindings, [{ severity: "major", text: "[REQ FR-002] no goodbye" }, { severity: "minor", text: "nit" }]);
+  assert.ok(r.effects.some((e) => e.type === "route" && e.toRole === "implementor" && e.body.includes("[major] [REQ FR-002] no goodbye")));
 });

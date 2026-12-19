@@ -98,8 +98,13 @@ export class T3Host implements SessionHost {
   async ensureProject(repoRoot: string): Promise<string> {
     const find = (r: Obj) =>
       ((r.projects ?? r) as Obj[]).find?.((p) => (p.workspaceRoot ?? p.path ?? p.root) === repoRoot);
-    const hit = find(await this.call(T3_TOOLS.projectList, {}));
-    if (hit) return hit.projectId ?? hit.id;
+    // T3 pages the list (`nextCursor`): a project beyond the first page must still be found, or create fails.
+    for (let cursor: unknown, pages = 0; pages < 100; pages++) {
+      const r = await this.call(T3_TOOLS.projectList, cursor ? { cursor } : {});
+      const hit = find(r);
+      if (hit) return hit.projectId ?? hit.id;
+      if (!(cursor = r.nextCursor)) break;
+    }
     const r = await this.call(T3_TOOLS.projectCreate, { workspaceRoot: repoRoot, title: repoRoot.split("/").filter(Boolean).pop() });
     const p = r.project ?? r;
     return p.projectId ?? p.id;

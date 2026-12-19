@@ -3,9 +3,10 @@
 import type {
   Agent, AgentState, Attempt, AttemptMode, AttemptPhase, BoardEntry, Finding, MessageKind, Role, Run, WorkPackage,
 } from "./types.ts";
+import type { ReportEntry } from "./ledger.ts";
 
 export type Effect =
-  | { type: "route"; packageId: string; toRole: Role; kind: MessageKind; body: string }
+  | { type: "route"; packageId?: string; toRole: Role; kind: MessageKind; body: string }
   | { type: "wakeSupervisor"; reason: string }
   | { type: "terminateAgents"; agentIds: string[] }
   | { type: "board"; packageId: string; entry: BoardEntry };
@@ -15,13 +16,14 @@ export type Err = { ok: false; error: string; allowedNext: string[] };
 export type Result = Ok | Err;
 export type AgentResult = (Ok & { agents: Agent[] }) | Err;
 
-const COMMON = ["board_read", "board_post", "package_status"];
+const COMMON = ["board_read", "board_post", "package_status", "request_decision"];
 const HOLDER: Partial<Record<AttemptPhase, Role>> = { implementing: "implementor", reviewing: "reviewer", accepting: "acceptor" };
 const PHASE_TOOLS: Record<Role, Partial<Record<AttemptPhase, string[]>>> = {
   supervisor: {},
   implementor: { implementing: ["handoff_to_review"] },
   reviewer: { reviewing: ["review_verdict"] },
   acceptor: { accepting: ["acceptance_verdict", "sync_with_base", "complete_package"] },
+  featureReviewer: {},
 };
 
 export const phaseHolderRole = (phase: AttemptPhase): Role | undefined => HOLDER[phase];
@@ -36,6 +38,7 @@ export const isReady = (run: Run, wpId: string): boolean => {
 /** Tools the given role may call now for this package (shown to agents on rejection). */
 export function allowedNext(run: Run, wpId: string, role: Role): string[] {
   const wp = run.packages.find((p) => p.id === wpId);
+  if (role === "featureReviewer") return ["feature_review_read", "feature_review_verdict", "request_decision"];
   if (role === "supervisor") {
     if (!wp) return ["plan_packages", "status_report", "list_agents", "log_decision"];
     const base = ["inspect_package", "amend_brief", "log_decision"];
@@ -135,12 +138,14 @@ export function handoff(run: Run, wpId: string, role: Role, summary: string, now
 
 export function reviewVerdict(
   run: Run, wpId: string, role: Role,
-  v: { verdict: "approve" | "changes"; summary: string; findings?: Finding[]; head: string }, now: string,
+  v: { verdict: "approve" | "changes"; summary: string; findings?: Finding[]; head: string; requirements?: ReportEntry[] }, now: string,
 ): Result {
   const x = open(run, wpId, role, "reviewing");
   if (bad(x)) return x;
   const { att } = x;
-  const findings = v.findings ?? [];
+  const notMet = (v.requirements ?? []).filter((e) => e.status === "not_met")
+    .map((e): Finding => ({ severity: "major", text: `[REQ ${e.id}] ${e.reason}` }));
+  const findings = [...notMet, ...(v.findings ?? [])];
   if (v.verdict === "changes" && !findings.length) return err("verdict changes requires findings", run, wpId, role);
   att.reviewCycles++;
   att.openFindings = findings;
@@ -228,6 +233,11 @@ export function registerAgent(run: Run, agents: Agent[], agent: Agent): AgentRes
   if (agent.role === "supervisor") {
     if (agents.some((a) => a.role === "supervisor" && live(a))) return fail("a supervisor is already running");
     c.supervisorAgentId = agent.id;
+  } else if (agent.role === "featureReviewer") {
+    const fr = c.featureReviews?.find((r) => r.round === agent.round && r.state === "running");
+    if (!fr) return fail(`no running feature review round ${agent.round}`);
+    if (agents.some((a) => live(a) && a.role === "featureReviewer" && a.round === agent.round)) return fail(`featureReviewer already running for round ${agent.round}`);
+    fr.agentId = agent.id;
   } else {
     const att = c.packages.find((p) => p.id === agent.packageId)?.attempts.find((a) => a.n === agent.attempt);
     if (!att) return fail(`unknown package/attempt ${agent.packageId}/${agent.attempt}`);
@@ -252,6 +262,7 @@ export function terminateAgent(run: Run, agents: Agent[], id: string, endReason:
   for (const att of c.packages.flatMap((p) => p.attempts)) {
     for (const r of ["implementor", "reviewer", "acceptor"] as const) if (att.agents[r] === id) delete att.agents[r];
   }
+  for (const fr of c.featureReviews ?? []) if (fr.state === "running" && fr.agentId === id) delete fr.agentId;
   const next = agents.map((a) => (a.id === id ? { ...a, state: "terminated" as const, endedAt: now, endReason, ...(replacedBy ? { replacedBy } : {}) } : a));
   return { ok: true, run: c, agents: next, effects: [{ type: "terminateAgents", agentIds: [id] }] };
 }

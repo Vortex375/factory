@@ -21,7 +21,7 @@ const act = (i: number): SupervisorAction => ({ at: String(i), action: "x", reas
 test("snapshot shape, counts, ordering, limit", () => {
   const s = buildSnapshot(run, Array.from({ length: 250 }, (_, i) => act(i)));
   assert.equal(s.counts.activePackages, 1);
-  assert.deepEqual(s.counts.agentsByRole, { supervisor: 0, implementor: 1, reviewer: 1, acceptor: 0 });
+  assert.deepEqual(s.counts.agentsByRole, { supervisor: 0, implementor: 1, reviewer: 1, acceptor: 0, featureReviewer: 0 });
   assert.deepEqual(s.agents.map((a) => a.id), ["a", "b"]);
   assert.deepEqual(s.packages.map((p) => p.ready), [false, false, true]);
   assert.deepEqual(s.packages[0].tasks, [{ id: "T1", done: true, text: "do" }]);
@@ -45,6 +45,8 @@ test("server: loopback only, snapshot, SSE on connect and after change, board va
     assert.match(b.headers.get("content-type")!, /text\/markdown/);
     assert.match(await b.text(), /brief/);
     assert.equal((await fetch(d.url + "api/boards/WP99")).status, 404);
+    createBoard(p, "FEATURE", "Feature review", "x");
+    assert.equal((await fetch(d.url + "api/boards/FEATURE")).status, 200);
     assert.equal((await fetch(d.url + "api/boards/..%2Fstate.json")).status, 404);
     assert.equal((await fetch(d.url + "api/boards/WP01.md")).status, 404);
 
@@ -62,4 +64,24 @@ test("server: loopback only, snapshot, SSE on connect and after change, board va
   } finally {
     await d.close();
   }
+});
+
+test("snapshot lists requirements with derived status, packages and the latest ledger entry", () => {
+  const r = {
+    ...run, requirements: [{ id: "FR-001", kind: "functional", text: "t" }, { id: "FR-002", kind: "functional", text: "u" }],
+    packages: [{ ...wp("WP01", "merged"), requirementIds: ["FR-001"], attempts: [{ n: 1, outcome: "merged" }] }],
+  } as unknown as Run;
+  const ledger = [{ at: "a", requirementId: "FR-001", packageId: "WP01", attempt: 1, role: "acceptor", status: "not_verifiable", reason: "no browser" }] as any;
+  const s = buildSnapshot(r, [], ledger);
+  assert.deepEqual(s.requirements.map((x) => [x.id, x.status, x.packages]), [["FR-001", "not_verifiable", ["WP01"]], ["FR-002", "pending", []]]);
+  assert.equal(s.requirements[0].latest?.reason, "no browser");
+  assert.deepEqual(buildSnapshot(run, []).requirements, []);
+});
+
+test("snapshot carries the feature review rounds with their findings", () => {
+  const r = { ...run, featureReviews: [{ round: 1, state: "done", summary: "s", worktreePath: "w", baseRange: "a..b", startedAt: "t", releaseNotes: [],
+    findings: [{ id: "R1-F1", severity: "major", text: "x", locations: ["a.ts:1"], resolvedBy: { packageId: "WP04" } }] }] } as unknown as Run;
+  assert.deepEqual(buildSnapshot(r, []).featureReviews, [{ round: 1, state: "done", summary: "s",
+    findings: [{ id: "R1-F1", severity: "major", text: "x", locations: ["a.ts:1"], resolvedBy: { packageId: "WP04" } }] }]);
+  assert.deepEqual(buildSnapshot(run, []).featureReviews, []);
 });

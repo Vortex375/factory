@@ -41,6 +41,8 @@ The page shows the version of the tool, taken from `package.json`.
 - **FR-001**: The greeting format is `Hello, <name>!`, default name `world`. Shared by CLI and page.
 - **FR-002**: The page needs no build step and no dependencies.
 - **FR-003**: The version has a single source of truth: `package.json`.
+- **FR-004**: The CLI reports problems clearly.
+  - An unknown flag prints a usage line and exits 2.
 
 ## Success Criteria
 

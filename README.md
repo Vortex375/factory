@@ -34,6 +34,7 @@ Precedence: CLI flags > `<repo>/.factory/config.json` > defaults. `defaultModel`
   "maxReviewCycles": 3,
   "maxAcceptanceRejections": 3,
   "maxAttempts": 3,
+  "maxFeatureReviewRounds": 2,
   "dashboardPort": 8790,
   "t3": {
     "providerInstance": "factory-pi",
@@ -43,7 +44,9 @@ Precedence: CLI flags > `<repo>/.factory/config.json` > defaults. `defaultModel`
 }
 ```
 
-Everything except `defaultModel` shows its default value. Role keys under `models`: `supervisor`, `implementor`, `reviewer`, `acceptor`.
+Everything except `defaultModel` shows its default value. Role keys under `models`: `supervisor`, `implementor`, `reviewer`, `acceptor`, `featureReviewer` (falls back to `reviewer`).
+
+Optional keys: `verification` (free text: how to start services, emulators, test accounts; every agent's brief gets it as "Verification environment") and `standards` (repo-relative paths of the standards documents; replaces auto-detection of `AGENTS.md`, `CLAUDE.md`, `CONTEXT.md`, `GLOSSARY.md`, `CONTRIBUTING.md`, `docs/CONTRIBUTING.md`, `.specify/memory/constitution.md`, `.github/copilot-instructions.md`). Every brief lists the standards documents, and the Reviewers check against them. `maxFeatureReviewRounds` is also `--max-feature-review <n>`. `factory doctor` fails when a configured `standards` path is missing.
 
 ## Commands
 
@@ -55,9 +58,9 @@ factory stop [<feature-dir>]    SIGTERM the core, wait until the run is `stopped
 factory doctor                  check the environment
 ```
 
-Flags: `--repo <dir>` `--json` `--model <m>` `--model-supervisor|-implementor|-reviewer|-acceptor <m>` `--max-parallel <n>` `--interval <min>` `--stuck <min>` `--max-review <n>` `--max-accept <n>` `--max-attempts <n>` `--port <n>`.
+Flags: `--repo <dir>` `--json` `--model <m>` `--model-supervisor|-implementor|-reviewer|-acceptor <m>` `--max-parallel <n>` `--interval <min>` `--stuck <min>` `--max-review <n>` `--max-accept <n>` `--max-attempts <n>` `--max-feature-review <n>` `--port <n>`.
 
-Exit codes: 0 success, 1 preflight/validation failure, 2 run ended with parked packages.
+Exit codes: 0 success, 1 preflight/validation failure, 2 run ended with parked packages, 3 run ended `ended_incomplete`: everything merged, but something is open, waived, not verified or undecided (a queue exits with the most severe: 1 > 2 > 3 > 0).
 
 ```bash
 cd ~/code/myproject
@@ -84,6 +87,7 @@ factory run specs/001-user-auth specs/002-billing specs/003-export   # a queue: 
     ├── actions.jsonl        Supervisor actions, with reasons
     ├── messages.jsonl       all messages
     ├── boards/<WPxx>.md     per-package message boards
+    ├── ledger.jsonl         requirement reports, append-only
     ├── report.md            final report
     ├── core.pid / core.sock while the core runs
     └── worktrees/<WPxx>-a<n>/
@@ -91,13 +95,33 @@ factory run specs/001-user-auth specs/002-billing specs/003-export   # a queue: 
 
 Logs, boards, reports and unmerged branches are never deleted by cleanup.
 
+## Requirements and decisions
+
+At start the core extracts requirement ids from `spec.md` (FR-, SC- and scenario ids) and `contracts/`. Duplicate ids fail the run with exit 1; a spec without ids only warns. Each package reports every requirement assigned to it in `ledger.jsonl` as `met` (with evidence), `not_met` or `not_verifiable` (both with a reason). A requirement's status is derived from the latest entries.
+
+When an agent hits something the spec or its brief can't settle, it asks with `request_decision`. The Supervisor answers with `decide`: it may choose an option, waive named requirements, or let tasks stay open. Everything it waived or left open is reported, never silent.
+
+A run that merged everything but has waived, not-met, not-verifiable or open items, or undecided requests, ends `ended_incomplete` (exit 3). `factory status` shows the counts.
+
+## Feature review and verification
+
+After the last package merges, the core starts a Feature Reviewer (`Feature - Reviewer` in T3) that reviews the whole feature: consistency across packages, duplicated code, stray files, standards, release order. Its findings are fixed by task-less fix packages or settled by a Supervisor decision, for up to `maxFeatureReviewRounds` rounds; an unresolved major finding at the limit makes the run `ended_incomplete`. Its prompt is `prompts/feature-review.md`.
+
+At planning the Supervisor also records how each requirement will be verified. Requirements that cannot be verified in this environment are verification gaps, and each needs a decision.
+
+At handoff the Reviewer gets the changed files, with files no task names marked unplanned. It cannot approve until each one is justified (`unplannedFiles`) or named in a finding.
+
+## Reading `report.md`
+
+The Supervisor's narrative comes first, then generated sections (empty ones are left out): **Outcome** (status and why it isn't `finished`), **Requirements** (every id with derived status, packages and latest evidence or reason), **Not verified**, **Open tasks**, **Decisions made by the Supervisor**, **Open decision requests**, **Spec changed** (when `spec.md` changed since the run started), **Verification gaps** (with the decision, if any), **Feature review** (every round, and unresolved findings), **Release notes** (what to release or deploy together) and **Standards documents**. Trust the generated sections over the narrative.
+
 ## Recovery / resume
 
 Run the same `factory run <feature-dir>...` again. In a queue, features already delivered (no open tasks) are skipped, and the queue stops at the first run that ends parked. The core re-adopts threads that are still alive, marks the rest terminated, and wakes the Supervisor with a reconciliation report. Ctrl-C / SIGTERM / `factory stop` interrupts and archives threads, persists state and exits 0. Parked packages and their branches are kept for you to inspect.
 
 ## Prompt overrides
 
-Put `<repo>/.factory/prompts/<role>.md` (`supervisor`, `implementor`, `reviewer`, `acceptor`) to replace the built-in prompt in `prompts/`.
+Put `<repo>/.factory/prompts/<role>.md` (`supervisor`, `implementor`, `reviewer`, `acceptor`, `feature-review`) to replace the built-in prompt in `prompts/`.
 
 ## Headless on a remote host
 

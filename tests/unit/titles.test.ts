@@ -9,3 +9,8 @@ test("title convention", () => {
   assert.equal(titleFor("reviewer", "WP03"), "WP03 - Reviewer");
   assert.equal(titleFor("implementor", "WP03", 2), "WP03 - Implementor (attempt 2)");
 });
+
+test("feature reviewer title", () => {
+  assert.equal(titleFor("featureReviewer", undefined, 1), "Feature - Reviewer");
+  assert.equal(titleFor("featureReviewer", undefined, 2), "Feature - Reviewer (round 2)");
+});

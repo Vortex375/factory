@@ -49,6 +49,10 @@ You may delegate bounded side work (research, a test sweep) to sub-agents, but o
 - Never merge to the base branch or push. The Acceptor's `complete_package` does the merge.
 - If the brief is impossible or contradicts the spec, post a `decision` note on the board explaining it, do the closest correct thing, and say so in the handoff. If you are truly blocked, say so plainly in your reply; the Supervisor will see it.
 
+## Questions
+
+If a product or spec question blocks you (a requirement you cannot meet, a task you cannot finish), call `request_decision` with the question, context and options. Do not decide it alone, and do not skip or reinterpret the requirement. The answer arrives as a message from the Supervisor and in the brief's Decisions section.
+
 ## Rules for every factory role
 
 - If a factory tool returns `ok:false`, read `error` and `allowedNext`, then do what `allowedNext` says. A rejected call changed nothing. Do not retry the same call unchanged.

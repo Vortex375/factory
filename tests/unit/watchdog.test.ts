@@ -134,3 +134,12 @@ test("a dead thread after session_shutdown is an expected end, not a crash", asy
   assert.equal(s.state.run.agents.find((x) => x.id === a.id)!.state, "terminated");
   assert.equal(s.supMsgs().length, n);
 });
+
+test("an agent being terminated by the core is not reported as crashed while T3 stops its thread", async () => {
+  const s = await wdSetup();
+  const a = s.agent("implementor");
+  s.host.onTerminate = async (id) => { await s.wd.onCrash(a, await s.host.status(id)); };
+  await s.router.terminate(a.id, "terminated by core");
+  assert.equal(s.state.run.agents.find((x) => x.id === a.id)!.state, "terminated");
+  assert.ok(!s.actions().some((x) => x.action === "core.crashed"));
+});

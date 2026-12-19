@@ -111,3 +111,53 @@ test("sync_with_base conflict clears approvals and returns the package to implem
   assert.match(toImpl, /a\.txt/);
   assert.match(s.board(), /conflict/);
 });
+
+const decided = (allowOpenTasks: string[]) => ({
+  id: "D001", packageId: "WP01", question: "q", context: "c", options: [], requirementIds: [], taskIds: ["T003"], state: "decided" as const,
+  raisedAt: "x", choice: "leave T003 open", reasoning: "needs a device", decidedAt: "x", waiveRequirements: [], allowOpenTasks,
+});
+const base = { summary: "ok", evidence: "ran npm test: pass", uiTesting: "not_applicable", notApplicableReason: "library" };
+
+test("complete_package: a task missing from the report is rejected, naming it, and nothing merges", async () => {
+  const s = await setupRun();
+  await s.toAccepting();
+  const before = git(s.repo, "rev-parse", "HEAD");
+  const r: any = await s.call("acceptor", "complete_package", { ...base, tasks: [{ id: "T001", done: true }, { id: "T002", done: true }] });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /T003/);
+  assert.equal(git(s.repo, "rev-parse", "HEAD"), before);
+  assert.equal(s.att().phase, "accepting");
+});
+
+test("complete_package: a not-done task needs a reason and a decided Decision that allows it", async () => {
+  const s = await setupRun();
+  await s.toAccepting();
+  const tasks = (reason?: string) => [{ id: "T001", done: true }, { id: "T002", done: true }, { id: "T003", done: false, ...(reason ? { reason } : {}) }];
+  const noReason: any = await s.call("acceptor", "complete_package", { ...base, tasks: tasks() });
+  assert.match(noReason.error, /T003.*reason/);
+  const noDecision: any = await s.call("acceptor", "complete_package", { ...base, tasks: tasks("needs a device") });
+  assert.equal(noDecision.ok, false);
+  assert.match(noDecision.error, /T003/);
+  assert.deepEqual(noDecision.allowedNext, ["acceptance_verdict", "request_decision"]);
+  s.state.run.decisions = [{ ...decided(["T003"]), state: "open" }]; // open does not count
+  assert.equal(((await s.call("acceptor", "complete_package", { ...base, tasks: tasks("needs a device") })) as any).ok, false);
+  assert.equal(s.state.run.packages[0].state, "in_progress");
+});
+
+test("complete_package: with a decision, only done tasks are ticked; the open one records reason and decision", async () => {
+  const s = await setupRun();
+  await s.toAccepting();
+  s.state.run.decisions = [decided(["T003"])];
+  const r: any = await s.call("acceptor", "complete_package", { ...base, tasks: [{ id: "T001", done: true }, { id: "T002", done: true }, { id: "T003", done: false, reason: "needs a device" }] });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.ticked, ["T001", "T002"]);
+  assert.deepEqual(r.open, ["T003"]);
+  const md = readFileSync(join(s.repo, "specs/f/tasks.md"), "utf8");
+  assert.match(md, /- \[x\] T001/);
+  assert.match(md, /- \[x\] T002/);
+  assert.match(md, /- \[ \] T003/);
+  const t = s.state.run.tasks;
+  assert.deepEqual(t.map((x) => x.done), [true, true, false]);
+  assert.equal(t[2].openReason, "needs a device");
+  assert.equal(t[2].decisionId, "D001");
+});

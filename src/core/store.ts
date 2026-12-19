@@ -1,6 +1,7 @@
 import { appendFileSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { BoardEntry, Message, Run, SupervisorAction } from "./types.ts";
+import { DEFAULTS } from "./config.ts";
+import type { BoardEntry, LedgerEntry, Message, Run, SupervisorAction } from "./types.ts";
 
 export function runPaths(repoRoot: string, runId: string) {
   const dir = join(repoRoot, ".factory", runId);
@@ -11,6 +12,7 @@ export function runPaths(repoRoot: string, runId: string) {
     messages: join(dir, "messages.jsonl"),
     boards: join(dir, "boards"),
     board: (wp: string) => join(dir, "boards", `${wp}.md`),
+    ledger: join(dir, "ledger.jsonl"),
     report: join(dir, "report.md"),
     pid: join(dir, "core.pid"),
     sock: join(dir, "core.sock"),
@@ -46,7 +48,13 @@ export function writeJsonAtomic(file: string, value: unknown): void {
 }
 
 export function loadState(p: RunPaths): Run {
-  return JSON.parse(readFileSync(p.state, "utf8")) as Run;
+  const run = JSON.parse(readFileSync(p.state, "utf8")) as Run;
+  // state.json from before specs 002 and 003
+  return {
+    ...run, requirements: run.requirements ?? [], outOfScope: run.outOfScope ?? [], decisions: run.decisions ?? [],
+    featureReviews: run.featureReviews ?? [], verification: run.verification ?? [],
+    config: run.config && { ...run.config, maxFeatureReviewRounds: run.config.maxFeatureReviewRounds ?? DEFAULTS.maxFeatureReviewRounds },
+  };
 }
 
 export function saveState(p: RunPaths, run: Run): void {
@@ -66,6 +74,7 @@ export function readJsonl<T>(file: string): T[] {
 }
 
 export const appendAction = (p: RunPaths, a: SupervisorAction) => appendJsonl(p.actions, a);
+export const appendLedgerEntry = (p: RunPaths, e: LedgerEntry) => appendJsonl(p.ledger, e);
 export const appendMessage = (p: RunPaths, m: Message) => appendJsonl(p.messages, m);
 
 export function createBoard(p: RunPaths, wp: string, title: string, brief: string): void {

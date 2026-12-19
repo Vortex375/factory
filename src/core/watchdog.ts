@@ -1,6 +1,7 @@
 // Status poll loop (research R6). US4 extends it via `onCrash`.
 import { HostUnavailable } from "./host.ts";
 import type { SessionHost, ThreadStatus } from "./host.ts";
+import { running, unresolved, due } from "./featureReview.ts";
 import { currentAttempt, phaseHolderRole } from "./machine.ts";
 import { freeCapacity, readyPackages } from "./scheduler.ts";
 import { appendAction, saveState } from "./store.ts";
@@ -20,8 +21,13 @@ export function buildStatusReport(run: Run, now: string, actions: SupervisorActi
       minutesSinceActivity: Math.floor((t - Date.parse(a.lastActivityAt)) / 60000),
     })),
     packages: run.packages.map((p) => ({ id: p.id, title: p.title, state: p.state, phase: currentAttempt(p)?.phase })),
+    featureReview: { round: run.featureReviews?.at(-1)?.round, state: run.featureReviews?.at(-1)?.state, due: due(run), unresolved: unresolved(run).map((f) => f.id) },
+    verificationGaps: (run.verification ?? []).filter((e) => e.gaps.length).map((e) => ({ requirementId: e.requirementId, gaps: e.gaps, decided: !!e.gapDecisionId })),
     ready,
     freeCapacity: freeCap,
+    openDecisions: (run.decisions ?? []).filter((d) => d.state === "open").map((d) => ({
+      id: d.id, packageId: d.packageId, question: d.question, ageMinutes: Math.floor((t - Date.parse(d.raisedAt)) / 60000),
+    })),
     anomalies: [
       ...(run.status === "paused_host" ? [`session host unavailable: ${run.pendingDeliveries.length} delivery(ies) queued; the core retries automatically.`] : []),
       ...run.agents.filter((a) => a.state === "stuck" || a.state === "crashed").map((a) =>
@@ -106,12 +112,13 @@ export function createWatchdog(o: WatchdogOpts) {
       const role = at && p.state === "in_progress" && at.outcome === "active" ? phaseHolderRole(at.phase) : undefined;
       return role ? [at!.agents[role as "implementor"]] : [];
     });
-    const stuck = holders.map((id) => run.agents.find((a) => a.id === id)).filter(ok);
+    const fr = running(run)?.agentId; // the feature reviewer holds the run's current phase
+    const stuck = [...holders, fr].map((id) => run.agents.find((a) => a.id === id)).filter(ok);
     for (const a of stuck) {
       mark(a.id, "stuck");
       appendAction(paths, { at: iso(), action: "core.stuck", packageId: a.packageId, agentId: a.id, reason: `no activity for over ${run.config.stuckThresholdMinutes} min while holding the phase` });
     }
-    if (stuck.length) await life.wake(`Stuck agent(s): ${stuck.map((a) => `${a.role} ${a.id} (${a.packageId})`).join(", ")}`, "Use read_transcript, then nudge_agent or replace_agent.");
+    if (stuck.length) await life.wake(`Stuck agent(s): ${stuck.map((a) => `${a.role} ${a.id} (${a.packageId ?? "feature review"})`).join(", ")}`, "Use read_transcript, then nudge_agent or replace_agent.");
     const sup = run.agents.find((a) => a.id === run.supervisorAgentId);
     if (life.pendingWake && ok(sup)) await life.replaceSupervisor("stuck: no activity after a wake");
   }
@@ -123,7 +130,7 @@ export function createWatchdog(o: WatchdogOpts) {
     mark(a.id, "crashed", `crashed${s.error ? `: ${s.error}` : ""}`);
     appendAction(paths, { at: iso(), action: "core.crashed", packageId: a.packageId, agentId: a.id, reason: s.error ?? "thread not alive without session_shutdown" });
     if (a.role === "supervisor") await life.replaceSupervisor("crashed");
-    else await life.wake(`Agent crashed: ${a.role} ${a.id} (${a.packageId}). ${s.error ?? ""}`, s.interrupted ? "Use read_transcript, then nudge_agent to resume it or replace_agent." : "Use read_transcript, then replace_agent.");
+    else await life.wake(`Agent crashed: ${a.role} ${a.id} (${a.packageId ?? "feature review"}). ${s.error ?? ""}`, s.interrupted ? "Use read_transcript, then nudge_agent to resume it or replace_agent." : "Use read_transcript, then replace_agent.");
   }
 
   return { check, onCrash };

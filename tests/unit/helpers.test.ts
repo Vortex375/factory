@@ -26,5 +26,5 @@ test("temp repo is on main with commits", () => {
 import { ROLE_TOOLS, TOOLS } from "../../src/core/schemas.ts";
 test("every role tool has a schema; supervisor tools require reason", () => {
   for (const names of Object.values(ROLE_TOOLS)) for (const n of names) assert.ok(TOOLS[n], n);
-  for (const n of ROLE_TOOLS.supervisor) assert.ok((TOOLS[n].parameters.required as string[]).includes("reason"), n);
+  for (const n of ROLE_TOOLS.supervisor.filter((x) => x !== "request_decision")) assert.ok((TOOLS[n].parameters.required as string[]).includes("reason"), n);
 });

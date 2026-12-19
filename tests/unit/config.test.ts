@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, modelFor, resolvePrompt, validateModels, DEFAULTS } from "../../src/core/config.ts";
+import { loadConfig, modelFor, resolvePrompt, standardsDocs, validateModels, DEFAULTS } from "../../src/core/config.ts";
 
 const repo = () => mkdtempSync(join(tmpdir(), "cfg-"));
 
@@ -65,4 +65,44 @@ test("repo prompt overrides built-in", () => {
   mkdirSync(join(r, ".factory/prompts"), { recursive: true });
   writeFileSync(join(r, ".factory/prompts/reviewer.md"), "custom");
   assert.equal(resolvePrompt(r, "reviewer", builtin), "custom");
+});
+
+test("maxFeatureReviewRounds defaults to 2 and rejects values below 1", () => {
+  assert.equal(loadConfig({ repoRoot: repo(), overrides: { defaultModel: "m" } }).maxFeatureReviewRounds, 2);
+  for (const bad of [0, -1, 1.5]) {
+    assert.throws(() => loadConfig({ repoRoot: repo(), overrides: { defaultModel: "m", maxFeatureReviewRounds: bad } }), /maxFeatureReviewRounds/);
+  }
+});
+
+test("standardsDocs: detection keeps existing files in list order; config.standards replaces it", () => {
+  const r = repo();
+  const c = loadConfig({ repoRoot: r, overrides: { defaultModel: "m" } });
+  assert.deepEqual(standardsDocs(r, c), []);
+  mkdirSync(join(r, "docs"));
+  for (const f of ["GLOSSARY.md", "AGENTS.md", "docs/CONTRIBUTING.md"]) writeFileSync(join(r, f), "x");
+  assert.deepEqual(standardsDocs(r, c), ["AGENTS.md", "GLOSSARY.md", "docs/CONTRIBUTING.md"]);
+  assert.deepEqual(standardsDocs(r, { ...c, standards: ["x/y.md"] }), ["x/y.md"]);
+});
+
+test("modelFor featureReviewer falls back to models.reviewer, then defaultModel", () => {
+  const c = loadConfig({ repoRoot: repo(), overrides: { defaultModel: "d" } });
+  assert.equal(modelFor(c, "featureReviewer"), "d");
+  assert.equal(modelFor({ ...c, models: { reviewer: "rv" } }, "featureReviewer"), "rv");
+  assert.equal(modelFor({ ...c, models: { reviewer: "rv", featureReviewer: "fr" } }, "featureReviewer"), "fr");
+});
+
+test("resolvePrompt: the feature reviewer gets reviewer.md then feature-review.md, each overridable per project", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { resolvePrompt } = await import("../../src/core/config.ts");
+  const dir = mkdtempSync(join(tmpdir(), "prompts-"));
+  writeFileSync(join(dir, "reviewer.md"), "REVIEWER");
+  writeFileSync(join(dir, "feature-review.md"), "FEATURE");
+  const repo = mkdtempSync(join(tmpdir(), "repo-"));
+  assert.equal(resolvePrompt(repo, "featureReviewer", dir), "REVIEWER\n\nFEATURE");
+  mkdirSync(join(repo, ".factory", "prompts"), { recursive: true });
+  writeFileSync(join(repo, ".factory", "prompts", "feature-review.md"), "CUSTOM");
+  assert.equal(resolvePrompt(repo, "featureReviewer", dir), "REVIEWER\n\nCUSTOM");
+  assert.equal(resolvePrompt(repo, "reviewer", dir), "REVIEWER");
 });

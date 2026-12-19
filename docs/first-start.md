@@ -60,6 +60,8 @@ The target project must be a git repository, checked out on the branch the facto
 
 Alternatively, pass `--model <id>` on every command.
 
+Two optional keys help the agents on a real project: `"verification"` (how to start services, emulators and test accounts) and `"standards"` (the documents agents must follow; by default `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` and similar are found automatically). `factory doctor` fails on a `standards` path that doesn't exist and notes when `verification` is unset.
+
 **Check:** run `factory doctor` from the repo, or with `--repo <dir>`. Every line is `✓`.
 
 ## 5. Platform test (live T3 + pi)
@@ -86,6 +88,10 @@ factory run specs/<feature>
 ```
 
 To deliver several features in a row, list them: `factory run specs/a specs/b`. Each runs once the previous one has finished; the queue stops if one ends parked.
+
+Exit codes: `0` finished, `2` parked packages, `3` `ended_incomplete`. Exit 3 means everything merged, but the Supervisor waived requirements, left tasks open, or some requirement is not met or not verified. Open `.factory/<run-id>/report.md` and read the generated **Outcome**, **Requirements** and **Decisions made by the Supervisor** sections; `ledger.jsonl` in the same folder has the raw per-requirement reports. `factory status` prints the counts.
+
+After the last package merges, a `Feature - Reviewer` agent reviews the whole feature; its findings are fixed in extra packages or decided (at most `maxFeatureReviewRounds`, default 2). The report then also has **Verification gaps**, **Feature review**, **Release notes** and **Standards documents**: read the gaps and release notes before you deploy.
 
 `factory run` prints the dashboard URL (`http://127.0.0.1:8790/`) and the Supervisor's T3 link. Every agent then shows up in T3 as `Supervisor` or `WPxx - Role`.
 

@@ -1,15 +1,18 @@
 // Composition root: wires store, router, tool dispatcher, supervisor lifecycle and the core API into one run.
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { startApi, writeBinding } from "./api.ts";
 import { startDashboard } from "./dashboard.ts";
 import { loadConfig, resolvePrompt } from "./config.ts";
+import { relaunch, startIfDue } from "./featureReview.ts";
 import { attemptBranch, branchClash, currentBranch, ensureExcluded, refSha, withMergeLock } from "./git.ts";
 import type { SessionHost } from "./host.ts";
 import { createRouter } from "./router.ts";
 import { buildStatusReport, createPoller, createWatchdog } from "./watchdog.ts";
 import { ROLE_TOOLS } from "./schemas.ts";
 import { appendAction, loadState, readJsonl, runPaths, saveState } from "./store.ts";
+import { extractRequirements } from "./spec.ts";
 import { createSupervisorLifecycle } from "./supervisor.ts";
 import { parseTasks } from "./tasks.ts";
 import { createToolDispatcher } from "./tools/index.ts";
@@ -32,7 +35,7 @@ export type RunHandle = {
 };
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const ENDED = ["finished", "ended_parked"];
+const ENDED = ["finished", "ended_parked", "ended_incomplete"];
 
 /** FR-002: spec.md and tasks.md exist and tasks.md has an open task. Returns the parsed tasks. */
 export function validateFeature(repoRoot: string, featureDir: string) {
@@ -44,22 +47,28 @@ export function validateFeature(repoRoot: string, featureDir: string) {
   return tasks;
 }
 
+const EXIT: Record<string, number> = { finished: 0, ended_incomplete: 3, ended_parked: 2 };
+const SEVERITY = [1, 2, 3, 0]; // most severe first (research R8)
+
 /** Runs features one after another and returns the exit code. In a list, a feature with no open tasks is
- * skipped (so re-running the same list resumes it); the queue stops at the first run that does not finish,
- * since later features may build on it. */
+ * skipped (so re-running the same list resumes it); the queue stops after a run that is parked or failed,
+ * since later features may build on it. It continues after ended_incomplete. */
 export async function runEach(repoRoot: string, featureDirs: string[], runOne: (dir: string) => Promise<Run>, log = console.log): Promise<number> {
   for (const d of featureDirs) for (const f of ["spec.md", "tasks.md"]) if (!existsSync(join(resolve(repoRoot, d), f))) throw new Error(`${d}/${f} not found`);
+  let worst = 0;
   for (const [i, d] of featureDirs.entries()) {
     const open = parseTasks(readFileSync(join(resolve(repoRoot, d), "tasks.md"), "utf8")).some((t) => !t.done);
     if (!open && featureDirs.length > 1) { log(`${d}: no open tasks, skipping`); continue; }
     const end = await runOne(d);
-    if (end.status !== "finished") {
+    const code = EXIT[end.status] ?? 1;
+    worst = SEVERITY.indexOf(code) < SEVERITY.indexOf(worst) ? code : worst;
+    if (end.status !== "finished" && end.status !== "ended_incomplete") { // incomplete runs are merged, so later features can build on them
       const rest = featureDirs.slice(i + 1);
       if (rest.length) log(`Stopping the queue: ${end.id} ${end.status}. Not started: ${rest.join(", ")}`);
-      return end.status === "ended_parked" ? 2 : 1;
+      break;
     }
   }
-  return 0;
+  return worst;
 }
 
 export async function startRun(o: StartRunOpts): Promise<RunHandle> {
@@ -72,7 +81,8 @@ export async function startRun(o: StartRunOpts): Promise<RunHandle> {
   const runId = basename(abs);
   const paths = runPaths(repoRoot, runId);
 
-  const tasks = validateFeature(repoRoot, featureDir);
+  const resume = existsSync(paths.state) && !ENDED.includes(loadState(paths).status);
+  const tasks = resume ? [] : validateFeature(repoRoot, featureDir); // a resumed run may have merged every task already
   const clash = branchClash(repoRoot, runId);
   if (clash) throw new Error(`branch '${clash}' exists, so git cannot create the factory's branches (${attemptBranch(runId, "WP01", 1)} …). Rename it, e.g. \`git branch -m ${clash} ${clash}-old\`, then run again.`);
   if (existsSync(paths.pid)) {
@@ -80,12 +90,12 @@ export async function startRun(o: StartRunOpts): Promise<RunHandle> {
     if (pid && alive(pid)) throw new Error(`run ${runId} is already active (core pid ${pid})`);
   }
 
-  const resume = existsSync(paths.state) && !ENDED.includes(loadState(paths).status);
   let run: Run;
   if (resume) {
     run = loadState(paths);
     await host.ensureGroup(`Factory · ${runId}`); // same id (derived from the name); restores the display name
   } else {
+    const requirements = extractRequirements(abs); // a duplicate id fails here, before any host call
     const config: Config = loadConfig({ repoRoot, overrides: o.overrides });
     const baseBranch = currentBranch(repoRoot);
     ensureExcluded(repoRoot);
@@ -95,7 +105,12 @@ export async function startRun(o: StartRunOpts): Promise<RunHandle> {
       id: runId, featureDir, repoRoot, baseBranch, baseShaAtStart: refSha(repoRoot, baseBranch), status: "running", config,
       startedAt: iso(), t3: { projectId, groupId, providerInstance: config.t3.providerInstance },
       tasks, packages: [], pendingDeliveries: [], agents: [],
+      requirements, outOfScope: [], decisions: [], specHash: createHash("sha256").update(readFileSync(join(abs, "spec.md"))).digest("hex"),
     };
+    if (!requirements.length) {
+      console.warn(`warning: no requirement identifiers in ${featureDir}/spec.md`);
+      appendAction(paths, { at: iso(), action: "core.warning", reason: "spec has no requirement identifiers" });
+    }
   }
 
   const state = { run };
@@ -199,8 +214,13 @@ export async function startRun(o: StartRunOpts): Promise<RunHandle> {
   state.run = { ...state.run, status: "running" };
   saveState(paths, state.run);
   appendAction(paths, { at: now, action: "core.resume", reason: "core restarted from state.json", details: { adopted: kept, terminated: lost } });
+  // A feature review round may be due, or running without a live reviewer (relaunched on a fresh thread).
+  const round = startIfDue(state.run, repoRoot, paths, now);
+  if (round) { state.run = round.run; saveState(paths, state.run); }
+  const reviewEffects = round?.effects ?? relaunch(state.run, repoRoot, paths);
   poller.start(); life.startTimer();
   if (state.run.pendingDeliveries.length) await router.pump();
+  await router.applyEffects(reviewEffects);
   const note = `The core restarted and resumed from state.json. Re-adopted: ${kept.join("; ") || "none"}. Terminated (thread gone): ${lost.join("; ") || "none"}. ` +
     "Merged packages stay merged. For a package whose phase holder was lost, call replace_agent on the lost agent's id (it relaunches that role on the same attempt) or restart the package; uncommitted work may remain in its worktree.";
   if (state.run.supervisorAgentId) {

@@ -27,12 +27,18 @@ Do not reorder these. Do not call `complete_package` before `sync_with_base`, or
 
 Evidence must be concrete: the commands you ran and their output, the URL you opened, the steps you took in the browser, what you saw. "Tests pass" and "looks good" are not evidence. Quote results.
 
+Include skipped-test counts from the test run. Skipped tests were not run.
+
+What you could not exercise (no device, service, account or environment) is `not_verifiable` with the reason, never `met`. The brief's "Verification environment" section, if any, says what is available.
+
 ## Complete
 
 `complete_package` takes:
 
 - `summary`: what was accepted.
 - `evidence`: as above, per acceptance criterion.
+- `requirements`: when the brief has a "Requirements" section, one entry per listed requirement: `met` with `evidence` (what you ran or clicked and what you saw), `not_met` with a `reason`, or `not_verifiable` with a `reason`. Never claim `met` for something you did not exercise. A `not_met` entry is refused by `complete_package`: reject with `acceptance_verdict` instead.
+- `tasks`: one entry per task of the package, `{id, done, reason?}`. `done` only when the task's own condition holds (a stated threshold, platform or device was actually met and exercised). Otherwise `done: false` with a `reason`, and call `request_decision` for the Supervisor to allow it to stay open; never report it done to get the merge through. `complete_package` refuses a missing task or an unallowed open one, and ticks only the done tasks.
 - `uiTesting`: `performed` if you drove a UI. `not_applicable` only when the package has no user-facing surface, and then `notApplicableReason` is required and must name why (for example "library code with no UI, covered by CLI runs"). Never use `not_applicable` because browser tooling was inconvenient. If the package has a UI and you cannot test it, reject with that as a finding.
 
 A merge happens inside the call. If it returns a failed precondition, read it and follow `allowedNext`.
@@ -45,6 +51,10 @@ Call `acceptance_verdict` with `verdict: reject` for any behaviour that fails a 
 
 - Do not edit code, commit or merge by hand. You may run the app, scripts and tests, and create throwaway files outside the worktree.
 - Do not accept on trust from the review or the handoff. Look for yourself.
+
+## Questions
+
+If a requirement is not met or a task cannot be completed, call `request_decision` instead of deciding alone; do not accept it silently. The answer arrives as a message from the Supervisor.
 
 ## Rules for every factory role
 
