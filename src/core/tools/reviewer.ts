@@ -11,8 +11,9 @@ export const reviewer: Record<string, Handler> = {
       return reject(c, "each finding needs text and severity major|minor");
     }
     const findings: Finding[] = fs.map(({ severity, text, location }) => ({ severity, text, ...(location ? { location } : {}) }));
-    return fromMachine(reviewVerdict(c.run, c.wp.id, c.agent.role, {
-      verdict: c.params.verdict, summary: c.params.summary, findings, head: headSha(c.worktree),
-    }, c.now));
+    const r = reviewVerdict(c.run, c.wp.id, c.agent.role, { verdict: c.params.verdict, summary: c.params.summary, findings, head: headSha(c.worktree) }, c.now);
+    const att = r.ok ? r.run.packages.find((p) => p.id === c.wp.id)!.attempts.at(-1)! : undefined;
+    return fromMachine(r, att ? { phase: att.phase, outcome: att.outcome, ...(c.params.verdict === "approve" && findings.length && att.phase === "implementing"
+      ? { note: "An approval with findings is handled as 'changes': the findings went back to the Implementor. Only at the last review cycle may minor findings remain." } : {}) } : undefined);
   },
 };

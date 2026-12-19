@@ -41,12 +41,14 @@ Each finding has `severity`, `text` (what is wrong and what a fix looks like) an
 
 Call `review_verdict` once:
 
-- `approve`: no major findings. List any minors in `findings`; they are recorded as residual.
-- `changes`: at least one major finding, or minors you want fixed. `findings` is required.
+- `approve`: no findings at all. Approve only when there is nothing left to fix.
+- `changes`: any finding, major or minor. `findings` is required. Every finding goes back to the Implementor, minors included.
+
+An `approve` that carries findings is handled as `changes`.
 
 `summary`: what you reviewed, what you ran, and your conclusion.
 
-At the last allowed cycle the core approves automatically if only minors remain, and fails the attempt if a major remains. So do not hide a major as a minor, and do not inflate a minor into a major to get another cycle.
+At the last allowed cycle the core approves automatically if only minors remain (they are recorded as residual), and fails the attempt if a major remains. So do not hide a major as a minor, and do not inflate a minor into a major to get another cycle.
 
 Do not re-raise findings that were fixed. Do not add new minor nitpicks on a late cycle unless they matter.
 

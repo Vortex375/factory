@@ -116,6 +116,23 @@ test("reviewVerdict changes below limit: -> implementing, findings to implemento
   assert.deepEqual(routes(out).map((e) => e.type === "route" && e.toRole), ["implementor"]);
 });
 
+test("reviewVerdict approve with minor findings below limit: findings still go back to the implementor", () => {
+  const out = ok(m.reviewVerdict(active("reviewing"), "WP01", "reviewer", { verdict: "approve", summary: "s", findings: [min], head: "h" }, NOW));
+  assert.equal(a1(out.run).phase, "implementing");
+  assert.equal(a1(out.run).reviewedSha, undefined);
+  assert.deepEqual(a1(out.run).openFindings, [min]);
+  assert.deepEqual(routes(out).map((e) => e.type === "route" && e.toRole), ["implementor"]);
+  assert.ok(out.effects.some((e) => e.type === "board" && /treated as changes/.test(e.entry.body)));
+});
+
+test("reviewVerdict approve with findings at cycle limit: minors become residual, a major fails the attempt", () => {
+  const minors = ok(m.reviewVerdict(active("reviewing", { reviewCycles: 1 }), "WP01", "reviewer", { verdict: "approve", summary: "s", findings: [min], head: "h2" }, NOW));
+  assert.equal(a1(minors.run).phase, "accepting");
+  assert.ok(minors.effects.some((e) => e.type === "board" && e.entry.kind === "residual"));
+  const major = ok(m.reviewVerdict(active("reviewing", { reviewCycles: 1 }), "WP01", "reviewer", { verdict: "approve", summary: "s", findings: [maj], head: "h2" }, NOW));
+  assert.equal(a1(major.run).outcome, "failed");
+});
+
 test("reviewVerdict at cycle limit: only minors => converted to approval with residual", () => {
   const out = ok(m.reviewVerdict(active("reviewing", { reviewCycles: 1 }), "WP01", "reviewer", { verdict: "changes", summary: "s", findings: [min], head: "h2" }, NOW));
   assert.equal(a1(out.run).phase, "accepting");

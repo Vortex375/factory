@@ -103,7 +103,7 @@ planned ──start_attempt──▶ in_progress ──merge ok──▶ merged
 | From | Tool (role) | Condition | To |
 |---|---|---|---|
 | implementing | `handoff_to_review` (Implementor) | | reviewing |
-| reviewing | `review_verdict` approve (Reviewer) | | accepting. Sets reviewedSha = HEAD. |
+| reviewing | `review_verdict` approve (Reviewer) | no findings | accepting. Sets reviewedSha = HEAD. An approve that carries findings follows the `changes` rows below. |
 | reviewing | `review_verdict` changes (Reviewer) | reviewCycles < max | implementing |
 | reviewing | `review_verdict` changes (Reviewer) | reviewCycles == max, no major findings | accepting. Converted to an approval; the minor findings are recorded as residual (FR-024). |
 | reviewing | `review_verdict` changes (Reviewer) | reviewCycles == max, a major finding remains | attempt failed |

@@ -144,10 +144,14 @@ export function reviewVerdict(
   if (v.verdict === "changes" && !findings.length) return err("verdict changes requires findings", run, wpId, role);
   att.reviewCycles++;
   att.openFindings = findings;
+  // FR-023/024: every finding, minor too, goes back to the Implementor until the cycle limit,
+  // so an approval that carries findings is handled as 'changes'.
+  const verdict = findings.length ? "changes" : v.verdict;
   const body = `${v.summary}${findings.length ? `\n${fmt(findings)}` : ""}`;
-  const effects: Effect[] = [entry(wpId, now, role, att.n, "verdict", `${v.verdict}: ${body}`)];
+  const label = verdict === v.verdict ? v.verdict : "approve with findings (treated as changes)";
+  const effects: Effect[] = [entry(wpId, now, role, att.n, "verdict", `${label}: ${body}`)];
   const toAcceptor = (b: string): Effect => ({ type: "route", packageId: wpId, toRole: "acceptor", kind: "verdict", body: b });
-  if (v.verdict === "approve") {
+  if (verdict === "approve") {
     att.phase = "accepting";
     att.reviewedSha = v.head;
     effects.push(toAcceptor(body));

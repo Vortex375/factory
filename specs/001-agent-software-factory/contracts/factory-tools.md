@@ -24,7 +24,7 @@ These are pi tools registered by the factory extension. After binding, each sess
 
 | Tool | Params | Preconditions → Effect |
 |---|---|---|
-| `review_verdict` | `verdict: approve\|changes`, `summary`, `findings: {severity: major\|minor, text, location?}[]` (required when `verdict` is `changes`) | **Precondition:** phase `reviewing`. **Effect:** **[board]** verdict and findings, then follows the transitions in data-model § Attempt. **On approve:** the Acceptor is sent the review summary and is spawned if absent. **On changes:** the Implementor is sent the findings. **On failure:** the Supervisor is woken (FR-051). |
+| `review_verdict` | `verdict: approve\|changes`, `summary`, `findings: {severity: major\|minor, text, location?}[]` (required when `verdict` is `changes`) | **Precondition:** phase `reviewing`. **Effect:** **[board]** verdict and findings, then follows the transitions in data-model § Attempt. **On approve** (no findings): the Acceptor is sent the review summary and is spawned if absent. **On changes**, or an approve that carries findings: below the cycle limit the Implementor is sent all findings, minor ones too. **On failure:** the Supervisor is woken (FR-051). |
 
 ## Acceptor
 

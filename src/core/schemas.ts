@@ -54,7 +54,7 @@ export const TOOLS: Record<string, ToolSchema> = {
   // Reviewer
   review_verdict: {
     description:
-      "Submit your review verdict. Only valid in phase 'reviewing'. 'approve' sends the work to the Acceptor; 'changes' sends findings back to the Implementor and requires at least one finding.",
+      "Submit your review verdict. Only valid in phase 'reviewing'. 'approve' (no findings) sends the work to the Acceptor; 'changes' sends findings, minor ones too, back to the Implementor and requires at least one finding. An 'approve' with findings is handled as 'changes'. At the last review cycle the core approves if only minor findings remain and fails the attempt if a major one remains.",
     parameters: {
       ...obj(
         {
