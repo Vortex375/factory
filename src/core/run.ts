@@ -44,6 +44,24 @@ export function validateFeature(repoRoot: string, featureDir: string) {
   return tasks;
 }
 
+/** Runs features one after another and returns the exit code. In a list, a feature with no open tasks is
+ * skipped (so re-running the same list resumes it); the queue stops at the first run that does not finish,
+ * since later features may build on it. */
+export async function runEach(repoRoot: string, featureDirs: string[], runOne: (dir: string) => Promise<Run>, log = console.log): Promise<number> {
+  for (const d of featureDirs) for (const f of ["spec.md", "tasks.md"]) if (!existsSync(join(resolve(repoRoot, d), f))) throw new Error(`${d}/${f} not found`);
+  for (const [i, d] of featureDirs.entries()) {
+    const open = parseTasks(readFileSync(join(resolve(repoRoot, d), "tasks.md"), "utf8")).some((t) => !t.done);
+    if (!open && featureDirs.length > 1) { log(`${d}: no open tasks, skipping`); continue; }
+    const end = await runOne(d);
+    if (end.status !== "finished") {
+      const rest = featureDirs.slice(i + 1);
+      if (rest.length) log(`Stopping the queue: ${end.id} ${end.status}. Not started: ${rest.join(", ")}`);
+      return end.status === "ended_parked" ? 2 : 1;
+    }
+  }
+  return 0;
+}
+
 export async function startRun(o: StartRunOpts): Promise<RunHandle> {
   const { host, bindingsDir } = o;
   const clock = o.clock ?? { now: () => Date.now() };

@@ -49,7 +49,7 @@ Everything except `defaultModel` shows its default value. Role keys under `model
 
 ```
 factory login                   approve the factory in T3 (full access) and save its token
-factory run <feature-dir>       start or resume a run (foreground; this is the core and serves the dashboard)
+factory run <feature-dir>...    start or resume runs, one feature after another (foreground; this is the core and serves the dashboard)
 factory status [<feature-dir>]  read run state from .factory/ (--json for raw state); core need not be running
 factory stop [<feature-dir>]    SIGTERM the core, wait until the run is `stopped`
 factory doctor                  check the environment
@@ -62,6 +62,7 @@ Exit codes: 0 success, 1 preflight/validation failure, 2 run ended with parked p
 ```bash
 cd ~/code/myproject
 factory run specs/001-user-auth --model provider/cheap-model --model-reviewer provider/strong-model
+factory run specs/001-user-auth specs/002-billing specs/003-export   # a queue: one after another
 ```
 
 ## Watch
@@ -92,7 +93,7 @@ Logs, boards, reports and unmerged branches are never deleted by cleanup.
 
 ## Recovery / resume
 
-Run the same `factory run <feature-dir>` again. The core re-adopts threads that are still alive, marks the rest terminated, and wakes the Supervisor with a reconciliation report. Ctrl-C / SIGTERM / `factory stop` interrupts and archives threads, persists state and exits 0. Parked packages and their branches are kept for you to inspect.
+Run the same `factory run <feature-dir>...` again. In a queue, features already delivered (no open tasks) are skipped, and the queue stops at the first run that ends parked. The core re-adopts threads that are still alive, marks the rest terminated, and wakes the Supervisor with a reconciliation report. Ctrl-C / SIGTERM / `factory stop` interrupts and archives threads, persists state and exits 0. Parked packages and their branches are kept for you to inspect.
 
 ## Prompt overrides
 

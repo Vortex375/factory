@@ -9,12 +9,13 @@ import { loadConfig, validateModels } from "./core/config.ts";
 import { ensureExcluded } from "./core/git.ts";
 import { HostUnavailable, T3Host, readToken } from "./core/host.ts";
 import { login } from "./core/login.ts";
-import { startRun, validateFeature } from "./core/run.ts";
+import { runEach, startRun } from "./core/run.ts";
+import type { RunHandle } from "./core/run.ts";
 import { loadSnapshot, loadState, runPaths } from "./core/store.ts";
 
 const HELP = `Usage: factory <command> [options]
   login                  approve the factory in T3 (full access) and save its token
-  run <feature-dir>      start or resume a run (stays in the foreground)
+  run <feature-dir>...   start or resume runs, one feature after another (stays in the foreground)
   status [<feature-dir>] show run state from .factory/ (--json for raw state)
   stop [<feature-dir>]   gracefully stop a running core
   doctor                 check the environment
@@ -61,21 +62,24 @@ function runIdOf(): string {
 }
 
 async function run(): Promise<number> {
-  if (!arg) throw new Error("usage: factory run <feature-dir>");
-  validateFeature(repoRoot, arg);
+  const dirs = positionals.slice(1);
+  if (!dirs.length) throw new Error("usage: factory run <feature-dir>...");
   const config = loadConfig({ repoRoot, overrides: overrides() });
   validateModels(config);
   const host = new T3Host({ endpoint: config.t3.endpoint, token: readToken(config.t3.tokenFile), providerInstance: config.t3.providerInstance, repoRoot });
-  const h = await startRun({ repoRoot, featureDir: arg, overrides: overrides(), host });
-  const sup = h.state.run.agents.find((a) => a.role === "supervisor");
-  console.log(`Run ${h.state.run.id} started`);
-  console.log(`Dashboard: ${h.dashboardUrl}`);
-  if (sup?.link) console.log(`Supervisor: ${sup.link}`);
-  for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, () => { h.stop().then(() => process.exit(0), (e) => { console.error(e.message); process.exit(1); }); });
-  const end = await h.done;
-  await h.stop();
-  console.log(`Run ${end.id} ${end.status}`);
-  return end.status === "ended_parked" ? 2 : 0;
+  let current: RunHandle | undefined;
+  for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, () => { (current?.stop() ?? Promise.resolve()).then(() => process.exit(0), (e) => { console.error(e.message); process.exit(1); }); });
+  return runEach(repoRoot, dirs, async (dir) => {
+    const h = (current = await startRun({ repoRoot, featureDir: dir, overrides: overrides(), host }));
+    const sup = h.state.run.agents.find((a) => a.role === "supervisor");
+    console.log(`Run ${h.state.run.id} started`);
+    console.log(`Dashboard: ${h.dashboardUrl}`);
+    if (sup?.link) console.log(`Supervisor: ${sup.link}`);
+    const end = await h.done;
+    await h.stop();
+    console.log(`Run ${end.id} ${end.status}`);
+    return end;
+  });
 }
 
 function status(): number {

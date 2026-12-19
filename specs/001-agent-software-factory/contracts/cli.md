@@ -22,7 +22,7 @@ Checks the environment and prints one line per check: `✓` or `✗`, the check'
 - Every configured model appears in `pi --list-models`.
 - The repository is a git repository, and `.factory/` is excluded through `.git/info/exclude`. The check adds the exclusion if it is missing.
 
-## `factory run <feature-dir> [options]`
+## `factory run <feature-dir>... [options]`
 
 Starts a new run, or **resumes** the existing non-finished run for that feature directory. The command stays in the foreground: it is the core process, and it serves the dashboard.
 
@@ -30,6 +30,8 @@ Starts a new run, or **resumes** the existing non-finished run for that feature 
 2. On a new run: record the base branch and its sha, snapshot the tasks, create the T3 group, and launch the Supervisor.
 3. On resume: re-adopt agent threads that are still alive, mark the others as terminated, and wake the Supervisor with a reconciliation report.
 4. Print the dashboard URL and the Supervisor's T3 link.
+
+**Several feature directories** run one after another in the same process, in the given order, each as its own run. Every directory's `spec.md` and `tasks.md` must exist before the first one starts. A feature with no open tasks is skipped, so running the same list again resumes it. The queue stops at the first run that does not end `finished`, because later features may build on it. The command then exits with that run's code and names the features it did not start.
 
 | Option | Config key |
 |---|---|
@@ -46,7 +48,7 @@ Starts a new run, or **resumes** the existing non-finished run for that feature 
 **Signals**: SIGINT and SIGTERM trigger a graceful stop:
 1. Interrupt and archive all of the run's threads.
 2. Persist state and set the run to `stopped`.
-3. Exit with code 0.
+3. Exit with code 0. In a queue, the remaining features are not started.
 
 ## `factory status [<feature-dir>]`
 

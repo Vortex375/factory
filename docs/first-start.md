@@ -85,6 +85,8 @@ cd /path/to/target-repo
 factory run specs/<feature>
 ```
 
+To deliver several features in a row, list them: `factory run specs/a specs/b`. Each runs once the previous one has finished; the queue stops if one ends parked.
+
 `factory run` prints the dashboard URL (`http://127.0.0.1:8790/`) and the Supervisor's T3 link. Every agent then shows up in T3 as `Supervisor` or `WPxx - Role`.
 
 To try it on a throwaway repo first:
