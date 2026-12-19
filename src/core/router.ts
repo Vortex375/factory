@@ -83,8 +83,15 @@ export function createRouter(o: {
           id: threadId, role: d.toRole, packageId: wp?.id, attempt: att?.n, title, model: modelFor(run.config, d.toRole), link,
           state: "starting", lastActivityAt: now, lastMessageAt: now, startedAt: now,
         };
-        const r = registerAgent(run, run.agents, agent);
-        if (!r.ok) return finish("rejected", r.error);
+        // The launch took a while and other calls may have saved meanwhile (parallel start_attempts):
+        // register against the current state, never the copy read before the launch.
+        const fresh = state.run;
+        const live = isSup || fresh.packages.find((p) => p.id === wp!.id)?.attempts.find((a) => a.n === att!.n)?.outcome === "active";
+        const r = live ? registerAgent(fresh, fresh.agents, agent) : { ok: false as const, error: `attempt ${att!.n} of ${wp!.id} ended while its ${d.toRole} was launching` };
+        if (!r.ok) {
+          await host.terminate(threadId).catch(() => {}); // never leave a thread running that the core does not know
+          return finish("rejected", r.error);
+        }
         save({ ...r.run, agents: r.agents });
         writeBinding(threadId, { socket: paths.sock, runId: run.id }, o.bindingsDir);
         id = threadId;

@@ -64,3 +64,34 @@ test("timer ticks wake the supervisor with an unused-capacity anomaly until a de
   s.clock.advance(10 * 60000);
   assert.equal(msgs().length, before + 2);
 });
+
+test("parallel start_attempts keep every launched agent when launches overlap", async () => {
+  const s = await setupSupervisor({ maxParallelPackages: 3 });
+  await s.plan([s.wp("WP01", ["T001"]), s.wp("WP02", ["T002"]), s.wp("WP03", ["T003"])]);
+  s.host.launchDelayMs = 20;
+  const rs: any[] = await Promise.all(["WP01", "WP02", "WP03"].map((id) => s.call("start_attempt", { packageId: id, mode: "fresh" })));
+  assert.deepEqual(rs.map((r) => r.ok), [true, true, true]);
+  assert.deepEqual(s.state.run.packages.map((p) => p.state), ["in_progress", "in_progress", "in_progress"]);
+  for (const p of s.state.run.packages) {
+    const id = p.attempts[0].agents.implementor;
+    assert.ok(id, `${p.id} has no implementor`);
+    assert.ok(s.state.run.agents.some((a) => a.id === id && a.packageId === p.id), `${p.id}'s implementor is not registered`);
+  }
+  assert.equal(s.host.threads.size, 4); // supervisor + 3 implementors, none orphaned
+});
+
+test("a thread that finishes launching after its attempt failed is archived, not registered", async () => {
+  const s = await setupSupervisor({ maxParallelPackages: 2 });
+  assert.equal(((await s.plan([s.wp("WP01", ["T001"]), s.wp("WP02", ["T002"]), s.wp("WP03", ["T003"])])) as any).ok, true);
+  s.host.launchDelayMs = 20;
+  const start = s.call("start_attempt", { packageId: "WP01", mode: "fresh" });
+  for (let i = 0; !s.host.calls.some((c) => c.method === "launch" && (c.args[0] as any).title.startsWith("WP01")); i++) {
+    assert.ok(i < 1000, "WP01's implementor was never launched");
+    await new Promise((r) => setTimeout(r, 1));
+  }
+  assert.equal(((await s.call("fail_attempt", { packageId: "WP01", reason: "test" })) as any).ok, true);
+  await start;
+  const late = [...s.host.threads.entries()].find(([, t]) => t.title.startsWith("WP01"))!;
+  assert.equal(late[1].archived, true);
+  assert.ok(!s.state.run.agents.some((a) => a.id === late[0]));
+});

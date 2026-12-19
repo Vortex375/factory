@@ -18,6 +18,7 @@ export class FakeHost implements SessionHost {
   calls: { method: string; args: unknown[] }[] = [];
   threads = new Map<string, FakeThread>();
   unavailable = false;
+  launchDelayMs = 0; // > 0 makes launches take real time, so parallel launches overlap like on T3
   private n = 0;
 
   private rec(method: string, ...args: unknown[]) {
@@ -40,6 +41,7 @@ export class FakeHost implements SessionHost {
   }
   async launch(o: LaunchOpts) {
     this.rec("launch", o);
+    if (this.launchDelayMs) await new Promise((r) => setTimeout(r, this.launchDelayMs));
     const threadId = `t${++this.n}`;
     this.threads.set(threadId, { title: o.title, model: o.model, worktreePath: o.worktreePath, groupId: o.groupId, alive: true, running: false, archived: false, messages: [] });
     return { threadId, link: `t3://thread/${threadId}` };
