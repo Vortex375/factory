@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import factory from "../../src/extension/index.ts";
 import { TOOLS } from "../../src/core/schemas.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
 function fakePi(active: string[]) {
   const handlers: Record<string, any> = {};
@@ -28,7 +28,7 @@ test("unbound thread env: no-op", () => {
 });
 
 test("lazy binding, prompt append, tool forwarding, blocking", async () => {
-  const state = mkdtempSync(join(tmpdir(), "ext-"));
+  const state = tempDir("ext-");
   process.env.XDG_STATE_HOME = state;
   process.env.T3CODE_THREAD_ID = "th1";
   const seen: any[] = [];

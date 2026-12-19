@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deleteBinding, startApi, writeBinding } from "../../src/core/api.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
 function call(socketPath: string, method: string, path: string, thread?: string, body?: unknown) {
   return new Promise<{ status: number; json?: any }>((ok, bad) => {
@@ -19,7 +19,7 @@ function call(socketPath: string, method: string, path: string, thread?: string,
 }
 
 test("api: routes, 403, tool 200 with ok:false, stale socket, bindings", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "api-"));
+  const dir = tempDir("api-");
   const sock = join(dir, "core.sock");
   writeFileSync(sock, "stale");
   const events: unknown[] = [];

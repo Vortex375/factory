@@ -1,12 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { writeFileSync, readFileSync } from "node:fs";
 import { runPaths, saveState, loadState, appendAction, appendMessage, readJsonl, createBoard, appendBoardEntry, readBoard, loadSnapshot, onChange } from "../../src/core/store.ts";
 import type { Run, Message } from "../../src/core/types.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
-const mk = () => runPaths(mkdtempSync(join(tmpdir(), "store-")), "001-x");
+const mk = () => runPaths(tempDir("store-"), "001-x");
 const run = { id: "001-x", status: "running" } as Run;
 
 test("atomic write: leftover tmp from a crash does not corrupt state", () => {

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { extractRequirements } from "../../src/core/spec.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
 const fx = join(import.meta.dirname, "..", "fixtures");
 const featureWith = (specFile: string) => {
-  const dir = mkdtempSync(join(tmpdir(), "factory-spec-"));
+  const dir = tempDir("factory-spec-");
   cpSync(join(fx, specFile), join(dir, "spec.md"));
   return dir;
 };

@@ -1,11 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { buildSnapshot, startDashboard } from "../../src/core/dashboard.ts";
 import { runPaths, saveState, appendAction, createBoard } from "../../src/core/store.ts";
 import type { Agent, Run, SupervisorAction, WorkPackage } from "../../src/core/types.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
 const ag = (id: string, role: Agent["role"], state: Agent["state"]) =>
   ({ id, role, state, title: id, link: "http://t3/" + id, lastActivityAt: "t", packageId: "WP01", attempt: 1 }) as Agent;
@@ -33,7 +31,7 @@ test("snapshot shape, counts, ordering, limit", () => {
 });
 
 test("server: loopback only, snapshot, SSE on connect and after change, board validation", async () => {
-  const p = runPaths(mkdtempSync(join(tmpdir(), "dash-")), "001-x");
+  const p = runPaths(tempDir("dash-"), "001-x");
   saveState(p, run);
   createBoard(p, "WP01", "T", "brief");
   const d = await startDashboard({ paths: p, port: 0, getRun: () => run });

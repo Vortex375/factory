@@ -1,8 +1,7 @@
 // US1 of spec 003 on FakeHost: the whole feature is reviewed after the last package merges; findings are fixed or decided in rounds.
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
@@ -13,9 +12,10 @@ import type { SupervisorAction } from "../../src/core/types.ts";
 import { FakeHost } from "../helpers/fake-host.ts";
 import { commitFiles, createTempRepo, git } from "../helpers/git.ts";
 import { allDone, planWithAll, reportFor } from "../helpers/ledger.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
 async function boot(t: TestContext, overrides: Record<string, unknown> = {}) {
-  const stage = mkdtempSync(join(tmpdir(), "factory-stage-"));
+  const stage = tempDir("factory-stage-");
   mkdirSync(join(stage, "specs", "001-sample"), { recursive: true });
   cpSync(join(import.meta.dirname, "..", "fixtures", "sample-001"), join(stage, "specs", "001-sample"), { recursive: true });
   writeFileSync(join(stage, "AGENTS.md"), "# Agent instructions\n");

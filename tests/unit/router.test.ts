@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Effect } from "../../src/core/machine.ts";
 import { createRouter } from "../../src/core/router.ts";
@@ -9,9 +8,10 @@ import { createBoard, readBoard, readJsonl, runPaths } from "../../src/core/stor
 import type { Message, Run } from "../../src/core/types.ts";
 import { FakeHost } from "../helpers/fake-host.ts";
 import { createFakeClock } from "../helpers/clock.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
 function setup(attempt = 2) {
-  const root = mkdtempSync(join(tmpdir(), "router-"));
+  const root = tempDir("router-");
   const paths = runPaths(root, "r");
   const run: Run = {
     id: "r", featureDir: "f", repoRoot: root, baseBranch: "main", baseShaAtStart: "s", status: "running",

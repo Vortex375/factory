@@ -1,8 +1,7 @@
 // US1 end to end on FakeHost: scripted agents call the core API over its unix socket.
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { startRun } from "../../src/core/run.ts";
@@ -13,11 +12,12 @@ import { allDone, planWithAll, reportFor } from "../helpers/ledger.ts";
 import { FakeHost } from "../helpers/fake-host.ts";
 import { cleanFeatureReview } from "../helpers/feature-review.ts";
 import { commitFiles, createTempRepo, git } from "../helpers/git.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
 const fixture = join(import.meta.dirname, "..", "fixtures", "sample-001");
 
 test("two packages go implement -> review -> fix -> approve -> accept -> merge, then the run finishes", async (t) => {
-  const stage = mkdtempSync(join(tmpdir(), "factory-stage-"));
+  const stage = tempDir("factory-stage-");
   mkdirSync(join(stage, "specs", "001-sample"), { recursive: true });
   cpSync(fixture, join(stage, "specs", "001-sample"), { recursive: true });
   const repo = createTempRepo({ fixtureDir: stage });

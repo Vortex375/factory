@@ -1,8 +1,7 @@
 // FR-004 / SC-008: the core is killed mid-run and restarted from state.json against the same (still alive) host.
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { startRun } from "../../src/core/run.ts";
@@ -12,11 +11,12 @@ import type { Role } from "../../src/core/types.ts";
 import { allDone, planWithAll, reportFor } from "../helpers/ledger.ts";
 import { FakeHost } from "../helpers/fake-host.ts";
 import { commitFiles, createTempRepo, git } from "../helpers/git.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
 const fixture = join(import.meta.dirname, "..", "fixtures", "sample-001");
 
 async function boot() {
-  const stage = mkdtempSync(join(tmpdir(), "factory-stage-"));
+  const stage = tempDir("factory-stage-");
   mkdirSync(join(stage, "specs", "001-sample"), { recursive: true });
   cpSync(fixture, join(stage, "specs", "001-sample"), { recursive: true });
   const repo = createTempRepo({ fixtureDir: stage });
@@ -160,7 +160,7 @@ test("a new run snapshots the requirements and the spec hash; a duplicate id fai
   assert.equal(h.state.run.requirements!.length, 14);
   assert.match(h.state.run.specHash!, /^[0-9a-f]{64}$/);
 
-  const stage = mkdtempSync(join(tmpdir(), "factory-dup-"));
+  const stage = tempDir("factory-dup-");
   mkdirSync(join(stage, "specs", "001-sample"), { recursive: true });
   cpSync(fixture, join(stage, "specs", "001-sample"), { recursive: true });
   cpSync(join(fixture, "..", "spec-duplicate-id.md"), join(stage, "specs", "001-sample", "spec.md"));

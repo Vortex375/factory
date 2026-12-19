@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, modelFor, resolvePrompt, standardsDocs, validateModels, DEFAULTS } from "../../src/core/config.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
-const repo = () => mkdtempSync(join(tmpdir(), "cfg-"));
+const repo = () => tempDir("cfg-");
 
 test("defaults + overrides, ~ expanded", () => {
   const c = loadConfig({ repoRoot: repo(), overrides: { defaultModel: "m" } });
@@ -92,14 +93,10 @@ test("modelFor featureReviewer falls back to models.reviewer, then defaultModel"
 });
 
 test("resolvePrompt: the feature reviewer gets reviewer.md then feature-review.md, each overridable per project", async () => {
-  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { resolvePrompt } = await import("../../src/core/config.ts");
-  const dir = mkdtempSync(join(tmpdir(), "prompts-"));
+  const dir = tempDir("prompts-");
   writeFileSync(join(dir, "reviewer.md"), "REVIEWER");
   writeFileSync(join(dir, "feature-review.md"), "FEATURE");
-  const repo = mkdtempSync(join(tmpdir(), "repo-"));
+  const repo = tempDir("repo-");
   assert.equal(resolvePrompt(repo, "featureReviewer", dir), "REVIEWER\n\nFEATURE");
   mkdirSync(join(repo, ".factory", "prompts"), { recursive: true });
   writeFileSync(join(repo, ".factory", "prompts", "feature-review.md"), "CUSTOM");

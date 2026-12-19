@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { tempDir } from "./tmp.ts";
 
 export function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -20,7 +20,7 @@ export function commitFiles(repo: string, files: Record<string, string>, message
 
 /** Temp repo on branch "main" with an initial commit; optionally copies fixtureDir into it. */
 export function createTempRepo(opts: { fixtureDir?: string } = {}): string {
-  const repo = mkdtempSync(join(tmpdir(), "factory-repo-"));
+  const repo = tempDir("factory-repo-");
   git(repo, "init", "-b", "main");
   git(repo, "config", "user.email", "test@example.com");
   git(repo, "config", "user.name", "Test");

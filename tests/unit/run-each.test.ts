@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runEach } from "../../src/core/run.ts";
 import type { Run } from "../../src/core/types.ts";
+import { tempDir } from "../helpers/tmp.ts";
 
 function repo(features: Record<string, boolean>) { // name -> has an open task
-  const root = mkdtempSync(join(tmpdir(), "run-each-"));
+  const root = tempDir("run-each-");
   for (const [name, open] of Object.entries(features)) {
     mkdirSync(join(root, "specs", name), { recursive: true });
     writeFileSync(join(root, "specs", name, "spec.md"), "# spec\n");
