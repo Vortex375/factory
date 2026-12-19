@@ -10,7 +10,7 @@ import type { RunHandle } from "../../src/core/run.ts";
 import { runPaths } from "../../src/core/store.ts";
 import type { Role } from "../../src/core/types.ts";
 import { FakeHost } from "../helpers/fake-host.ts";
-import { commitFiles, createTempRepo } from "../helpers/git.ts";
+import { commitFiles, createTempRepo, git } from "../helpers/git.ts";
 
 const fixture = join(import.meta.dirname, "..", "fixtures", "sample-001");
 
@@ -55,7 +55,7 @@ async function boot() {
     assert.equal(h.state.run.packages[0].state, "merged");
     return { h, sup, wp2impl: live(h, "implementor", "WP02")[0].id };
   }
-  return { host, start, call, live, midRun, paths, bindingsDir };
+  return { host, start, call, live, midRun, paths, bindingsDir, repo };
 }
 
 test("resume re-adopts live threads, terminates dead ones, keeps merged work and wakes the live supervisor", async (t) => {
@@ -114,4 +114,12 @@ test("resume keeps an interrupted run's agent flaggable instead of marking it id
   t.after(() => h2.stop());
   assert.equal(h2.state.run.agents.find((a) => a.id === wp2impl)!.state, "working");
   assert.match(b.host.threads.get(sup)!.messages.at(-1)!, new RegExp(`${wp2impl} \\(WP02\\) \\[run interrupted\\]`));
+});
+
+test("a branch named 'factory' stops the run before anything starts, with the fix in the message", async () => {
+  const b = await boot();
+  git(b.repo, "branch", "factory");
+  await assert.rejects(b.start(), /branch 'factory' exists.*git branch -m factory/s);
+  assert.equal(b.host.calls.length, 0);
+  assert.equal(existsSync(b.paths.state), false);
 });

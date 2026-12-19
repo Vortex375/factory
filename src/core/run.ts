@@ -4,7 +4,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { startApi, writeBinding } from "./api.ts";
 import { startDashboard } from "./dashboard.ts";
 import { loadConfig, resolvePrompt } from "./config.ts";
-import { currentBranch, ensureExcluded, refSha, withMergeLock } from "./git.ts";
+import { attemptBranch, branchClash, currentBranch, ensureExcluded, refSha, withMergeLock } from "./git.ts";
 import type { SessionHost } from "./host.ts";
 import { createRouter } from "./router.ts";
 import { buildStatusReport, createPoller, createWatchdog } from "./watchdog.ts";
@@ -73,6 +73,8 @@ export async function startRun(o: StartRunOpts): Promise<RunHandle> {
   const paths = runPaths(repoRoot, runId);
 
   const tasks = validateFeature(repoRoot, featureDir);
+  const clash = branchClash(repoRoot, runId);
+  if (clash) throw new Error(`branch '${clash}' exists, so git cannot create the factory's branches (${attemptBranch(runId, "WP01", 1)} …). Rename it, e.g. \`git branch -m ${clash} ${clash}-old\`, then run again.`);
   if (existsSync(paths.pid)) {
     const pid = Number(readFileSync(paths.pid, "utf8"));
     if (pid && alive(pid)) throw new Error(`run ${runId} is already active (core pid ${pid})`);

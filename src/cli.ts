@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { loadConfig, validateModels } from "./core/config.ts";
-import { ensureExcluded } from "./core/git.ts";
+import { branchClash, ensureExcluded } from "./core/git.ts";
 import { HostUnavailable, T3Host, readToken } from "./core/host.ts";
 import { login } from "./core/login.ts";
 import { runEach, startRun } from "./core/run.ts";
@@ -151,6 +151,8 @@ async function doctor(): Promise<number> {
   try {
     ensureExcluded(repoRoot);
     check(true, "git repository, .factory/ excluded");
+    const clash = branchClash(repoRoot, ""); // without a run id: only the plain `factory` branch
+    check(!clash, "no branch named 'factory' (it would block the factory's factory/... branches)", `rename it, e.g. git branch -m ${clash} ${clash}-old`);
   } catch { check(false, "git repository", `${repoRoot} is not a git repository`); }
   return bad ? 1 : 0;
 }

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addWorktree, attemptBranch, currentBranch, deleteBranch, ensureExcluded, headSha, isClean, removeWorktree, worktreePath } from "../../src/core/git.ts";
+import { addWorktree, attemptBranch, branchClash, currentBranch, deleteBranch, ensureExcluded, headSha, isClean, removeWorktree, worktreePath } from "../../src/core/git.ts";
 import { commitFiles, createTempRepo, git } from "../helpers/git.ts";
 
 test("ensureExcluded is idempotent", () => {
@@ -43,4 +43,20 @@ test("isClean ignores .factory and headSha tracks commits", () => {
   git(repo, "rm", "-rq", "--cached", ".factory");
   assert.equal(isClean(repo), false);
   assert.equal(isClean(repo, { ignore: [".factory/"] }), true);
+});
+
+test("branchClash names a branch that blocks the factory's branch names, and nothing else", () => {
+  const repo = createTempRepo();
+  commitFiles(repo, { "a.txt": "a\n" }, "base");
+  assert.equal(branchClash(repo, "r"), undefined);
+  git(repo, "branch", "factory-old");
+  addWorktree(repo, join(repo, worktreePath("r", "WP01", 1)), attemptBranch("r", "WP01", 1), "main"); // our own branches are fine
+  assert.equal(branchClash(repo, "r"), undefined);
+  git(repo, "branch", "factory/other"); // a branch named like another run's id only blocks that run
+  assert.equal(branchClash(repo, "r"), undefined);
+  assert.equal(branchClash(repo, "other"), "factory/other");
+  const fresh = createTempRepo();
+  commitFiles(fresh, { "a.txt": "a\n" }, "base");
+  git(fresh, "branch", "factory");
+  assert.equal(branchClash(fresh, "r"), "factory");
 });

@@ -52,7 +52,7 @@ T3 issues no refresh tokens. When `doctor` reports T3 unreachable with a credent
 
 ## 4. Configure the target repo
 
-The target project must be a git repository, checked out on the branch the factory should merge into, with no uncommitted changes outside `.factory/`. Create `<repo>/.factory/config.json`. `defaultModel` is the only required key; see the README's Configure section for the rest.
+The target project must be a git repository, checked out on the branch the factory should merge into, with no uncommitted changes outside `.factory/`, and with no branch named `factory` (the factory's own branches are `factory/<run>/…`, and git cannot have both; `doctor` and `run` report it). Create `<repo>/.factory/config.json`. `defaultModel` is the only required key; see the README's Configure section for the rest.
 
 ```json
 { "defaultModel": "openrouter/qwen/qwen4-35b-a3b" }

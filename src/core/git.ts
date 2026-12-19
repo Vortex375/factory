@@ -14,6 +14,12 @@ export function attemptBranch(run: string, wp: string, n: number): string {
   return `factory/${run}/${wp}-a${n}`;
 }
 
+/** A branch whose name blocks `factory/<run>/...` (git cannot have both `x` and `x/y`), if any. */
+export function branchClash(repo: string, run: string): string | undefined {
+  const refs = git(repo, "for-each-ref", "--format=%(refname)", "refs/heads/factory", `refs/heads/factory/${run}`).split("\n");
+  return refs.map((r) => r.replace(/^refs\/heads\//, "")).find((b) => b === "factory" || b === `factory/${run}`);
+}
+
 /** Add `.factory/` to .git/info/exclude (idempotent). */
 export function ensureExcluded(repo: string): void {
   const file = join(repo, git(repo, "rev-parse", "--git-path", "info/exclude"));
