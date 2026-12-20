@@ -85,6 +85,7 @@ async function run(): Promise<number> {
     const detail = end.status === "ended_incomplete"
       ? ` (${[...part(c.openTasks, "open tasks"), ...part(c.byStatus.not_verifiable, "not verified"), ...part(c.byStatus.waived, "waived"), ...part(c.byStatus.pending, "pending"), ...part(c.openDecisions, "open decisions")].join(", ")})` : "";
     console.log(`Run ${end.id} ${end.status}${detail}`);
+    if (end.reportPath) console.log(`Report: ${end.reportPath} (read it for what was delivered and what needs you)`);
     return end;
   });
 }

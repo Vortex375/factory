@@ -30,7 +30,7 @@ cd ~/code/myproject
 factory run specs/001-user-auth
 ```
 
-`factory run` stays in the foreground and prints a link to the Supervisor in T3. Leave it running; it finishes when the feature is delivered or nothing more can be done. To run several features one after another, list them all:
+`factory run` stays in the foreground and prints a link to the Supervisor in T3. Leave it running; it finishes when the feature is delivered or nothing more can be done, and prints the path of the run's report. To run several features one after another, list them all:
 
 ```bash
 factory run specs/001-user-auth specs/002-billing specs/003-export
@@ -47,6 +47,8 @@ factory run specs/001-user-auth --model provider/cheap-model --model-reviewer pr
 - **T3**: every agent is its own thread, named after its package and role (`WP03 - Implementor`, `Supervisor`), grouped per run. Turn on T3 Labs → thread groups to see the grouping.
 - **Dashboard**: open `http://127.0.0.1:8790/` for an overview of packages, requirements and decisions. It is read-only and only reachable from your machine.
 - **Terminal**: `factory status` shows where a run stands, even when `factory run` isn't running.
+
+![A run in T3: the Supervisor thread, with each package's agents grouped beside it](docs/t3-supervisor.png)
 
 ![Dashboard, Work packages tab (sample data)](docs/dashboard-work-packages.png)
 
