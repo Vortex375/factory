@@ -2,34 +2,107 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Factory dashboard</title>
 <style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#1c1e21;--mut:#6b7280;--line:#e5e7eb;--card:#f6f7f9;--ok:#16a34a;--bad:#dc2626;--warn:#d97706}
-@media(prefers-color-scheme:dark){:root{--bg:#14161a;--fg:#e5e7eb;--mut:#9ca3af;--line:#2a2e35;--card:#1d2026}}
-body{margin:0;padding:1rem 1.5rem;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
-h1{font-size:1.2rem;margin:0 0 .5rem}h2{font-size:1rem;margin:1.5rem 0 .4rem}
-a{color:inherit}table{border-collapse:collapse;width:100%}
-th,td{text-align:left;padding:.3rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--mut);font-weight:600}tr.click{cursor:pointer}tr.click:hover{background:var(--card)}
-.bar{display:flex;gap:.6rem;flex-wrap:wrap}.card{background:var(--card);border-radius:6px;padding:.4rem .8rem}
-.card b{font-size:1.2rem;display:block}.mut{color:var(--mut)}
-.s-merged,.s-working,.s-idle{color:var(--ok)}.s-failed,.s-crashed,.s-stuck{color:var(--bad)}.s-parked,.s-in_progress,.s-pending,.s-not_verifiable,.s-waived{color:var(--warn)}.s-not_met{color:var(--bad)}.s-met{color:var(--ok)}
-pre{background:var(--card);padding:.8rem;border-radius:6px;overflow:auto;white-space:pre-wrap;max-height:30rem}
-ul{margin:.2rem 0;padding-left:1.2rem;list-style:none}
+/* Light graphite ramp, one cobalt accent. Colour is reserved for the run strip and state dots. */
+:root{color-scheme:light dark;--bg:#fafafa;--card:#fff;--raised:#f4f4f5;--line:rgba(23,23,23,.08);
+  --fg:#171717;--fg2:#525252;--mut:#737373;--acc:#2f5bd3;--acc-soft:rgba(47,91,211,.08);
+  --ok:#16a34a;--bad:#dc2626;--warn:#d97706;--idle:#a3a3a3;--done:#525252;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,monospace;--ease:cubic-bezier(.22,1,.36,1)}
+@media(prefers-color-scheme:dark){:root{--bg:#141415;--card:#19191b;--raised:#232325;--line:rgba(237,237,237,.08);
+  --fg:#ededed;--fg2:#a1a1a6;--mut:#85858b;--acc:#7c9cf0;--acc-soft:rgba(124,156,240,.12);--ok:#4cc38a;--bad:#e5484d;--idle:#5c5c61;--done:#a1a1a6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/20px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
+button:focus-visible,tr.click:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.mono{font-family:var(--mono);font-size:12px}
+.mut{color:var(--mut)}.fg2{color:var(--fg2)}
+
+header{position:sticky;top:0;z-index:2;background:var(--card);border-bottom:1px solid var(--line)}
+.wrap{max-width:1600px;margin:0 auto;padding:0 32px}
+.top{display:flex;align-items:baseline;gap:12px;padding-top:20px}
+.top h1{font-size:17px;font-weight:600;margin:0}
+.stats{display:flex;gap:40px;flex-wrap:wrap;margin-top:20px}
+.stat span{display:block;color:var(--fg2);font-size:13px}
+.stat b{display:block;font-size:28px;line-height:32px;font-weight:500;margin-top:4px}
+.stat b small{font-size:14px;font-weight:400;color:var(--mut)}
+.stat.bad b{color:var(--bad)}.stat.warn b{color:var(--warn)}
+.strip{display:flex;height:8px;gap:2px;margin-top:20px;border-radius:4px;overflow:hidden;background:var(--raised)}
+.strip i{display:block}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;color:var(--fg2);font-size:12px}
+nav{display:flex;gap:4px;margin-top:16px;overflow-x:auto}
+nav button{all:unset;cursor:pointer;display:flex;gap:8px;align-items:center;padding:8px 12px 12px;color:var(--fg2);border-bottom:2px solid transparent;white-space:nowrap;transition:color 150ms var(--ease),border-color 150ms var(--ease)}
+nav button:hover{color:var(--fg)}nav button.on{color:var(--fg);border-bottom-color:var(--acc);font-weight:500}
+nav .n{font-family:var(--mono);font-size:12px;color:var(--mut);font-weight:400}
+nav .n.bad{color:var(--bad)}nav .n.warn{color:var(--warn)}
+
+main{padding-top:24px;padding-bottom:48px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:16px;overflow-x:auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+section>h2{font-size:14px;font-weight:600;margin:0;padding:16px 16px 8px;display:flex;gap:8px;align-items:center}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:10px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{color:var(--fg2);font-weight:500;font-size:12px;padding-top:12px;padding-bottom:8px;background:var(--raised);white-space:nowrap}
+td:first-child,.nw{white-space:nowrap}
+.wide{min-width:240px}
+tr.click{cursor:pointer;transition:background-color 150ms var(--ease)}tr.click:hover{background:var(--raised)}
+tr.sel{background:var(--acc-soft)}tr.sel:hover{background:var(--acc-soft)}
+tr.detail>td{background:var(--raised);padding-top:12px;padding-bottom:12px}
+.empty{color:var(--mut);padding:24px 16px}
+
+.ico{display:inline-flex;width:16px;height:16px;vertical-align:-3px;color:var(--mut)}
+.ico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.rot .ico svg{transform:rotate(90deg)}
+.ico.ok{color:var(--ok)}
+.st{display:inline-flex;gap:8px;align-items:center;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:4px;flex:none;background:var(--idle)}
+.d-idle{background:var(--idle)}.d-ok{background:var(--ok)}.d-acc{background:var(--acc)}.d-bad{background:var(--bad)}.d-warn{background:var(--warn)}
+.tag{display:inline-block;padding:0 6px;border-radius:4px;background:var(--raised);border:1px solid var(--line);color:var(--fg2);font-family:var(--mono);font-size:12px}
+
+/* signature: the four-step phase track */
+.track{display:inline-flex;gap:2px;vertical-align:middle;margin-right:8px}
+.track i{width:16px;height:4px;border-radius:2px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line)}
+.track i.past{background:var(--done);box-shadow:none}.track i.now{background:var(--acc);box-shadow:none}
+.prog{display:inline-block;width:48px;height:4px;background:var(--raised);border-radius:2px;vertical-align:middle;margin-right:8px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--done)}
+
+.item{padding:12px 16px;border-bottom:1px solid var(--line)}.item:last-child{border-bottom:0}
+.item .hd{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+ul{margin:0;padding:0;list-style:none}li{padding:2px 0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.tasks li{align-items:center}
+pre{margin:0 16px 16px;padding:16px;background:var(--raised);border-radius:8px;overflow:auto;white-space:pre-wrap;max-height:640px;font:13px/20px var(--mono)}
+[hidden]{display:none!important}
+@media(max-width:720px){.wrap{padding:0 16px}.stats{gap:24px}}
 </style></head><body>
-<h1>Factory <span id="run" class="mut"></span></h1>
-<div id="counts" class="bar"></div>
-<h2>Requirements</h2><div id="requirements"></div>
-<div id="notVerified"></div>
-<div id="openTasks"></div>
-<div id="decisions"></div>
-<div id="verification"></div>
-<div id="featureReview"></div>
-<h2>Work packages</h2><div id="packages"></div>
-<h2>Agents</h2><div id="agents"></div>
-<h2>Supervisor actions</h2><div id="actions"></div>
-<h2>Board <span id="boardId" class="mut"></span></h2><pre id="board">Click a package to view its board.</pre>
+<header><div class="wrap">
+  <div class="top"><h1>Factory</h1><span id="run" class="fg2"></span></div>
+  <div id="stats" class="stats"></div>
+  <div id="strip" class="strip"></div>
+  <div id="legend" class="legend"></div>
+  <nav id="tabs"></nav>
+</div></header>
+<main class="wrap">
+  <div hidden data-tab="agents"><section id="agents"></section></div>
+  <div hidden data-tab="packages"><section id="packages"></section>
+    <section id="boardBox" hidden><h2>Board <span id="boardId" class="mono mut"></span></h2><pre id="board"></pre></section></div>
+  <div hidden data-tab="requirements"><section id="notVerified" hidden></section><section id="requirements"></section></div>
+  <div hidden data-tab="tasks"><section id="openTasks"></section></div>
+  <div hidden data-tab="decisions"><section id="decisions"></section></div>
+  <div hidden data-tab="verification"><section id="verification"></section><section id="featureReview"></section></div>
+  <div hidden data-tab="actions"><section id="actions"></section></div>
+</main>
 <script>
 const $ = (id) => document.getElementById(id);
 const open = new Set(), openReq = new Set();
+const TABS = [["agents", "Agents"], ["packages", "Work packages"], ["requirements", "Requirements"], ["tasks", "Open tasks"],
+  ["decisions", "Decisions"], ["verification", "Verification"], ["actions", "Supervisor log"]];
+const PHASES = ["implementing", "reviewing", "accepting", "merging"];
+// state -> dot tone; anything unlisted is a grey dot
+const TONE = { merged: "ok", met: "ok", decided: "ok", finished: "ok", done: "ok", resolved: "ok",
+  in_progress: "acc", working: "acc", starting: "acc", running: "acc",
+  failed: "bad", crashed: "bad", stuck: "bad", not_met: "bad", open: "bad", unresolved: "bad", undecided: "bad", major: "bad",
+  parked: "warn", pending: "warn", not_verifiable: "warn", waived: "warn", paused_host: "warn", stopping: "warn", ended_parked: "warn", ended_incomplete: "warn" };
+const STRIP = [["merged", "ok"], ["in_progress", "acc"], ["parked", "warn"], ["failed", "bad"], ["planned", "idle"]];
+const ICONS = { chevron: '<path d="m9 18 6-6-6-6"/>', check: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>', circle: '<circle cx="12" cy="12" r="9"/>' };
+let tab = TABS.some(([k]) => k === location.hash.slice(1)) ? location.hash.slice(1) : "agents";
 let selected = null, last = null;
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -39,7 +112,9 @@ function el(tag, attrs, ...kids) {
   for (const k of kids) e.append(k ?? "");
   return e;
 }
-const time = (t) => (t ? t.replace("T", " ").replace(/\.\d+Z$|Z$/, "") : "");
+function ico(name, cls) { const e = el("span", { class: "ico " + (cls || "") }); e.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[name]}</svg>`; return e; }
+// short form for tables; the full timestamp is in the cell title
+const time = (t) => (t ? t.slice(5, 16).replace("T", " ") : "");
 function ago(t) {
   const s = Math.max(0, (Date.now() - Date.parse(t)) / 1000);
   return s < 60 ? Math.floor(s) + "s ago" : s < 3600 ? Math.floor(s / 60) + "m ago" : s < 86400 ? Math.floor(s / 3600) + "h ago" : Math.floor(s / 86400) + "d ago";
@@ -48,66 +123,126 @@ const safeLink = (u) => (/^https?:\/\//.test(u) ? u : null);
 function table(heads, rows) {
   return el("table", {}, el("thead", {}, el("tr", {}, ...heads.map((h) => el("th", {}, h)))), el("tbody", {}, ...rows));
 }
-const st = (s) => el("span", { class: "s-" + s }, s);
+const words = (s) => { const t = String(s).replace(/_/g, " "); return t[0].toUpperCase() + t.slice(1); };
+const st = (s, label) => el("span", { class: "st" }, el("span", { class: "dot d-" + (TONE[s] || "idle") }), label ?? words(s));
+const empty = (t) => el("div", { class: "empty" }, t);
+const fill = (id, ...kids) => $(id).replaceChildren(...kids);
+const chev = (on) => el("span", { class: on ? "rot" : "" }, ico("chevron"));
+function stat(n, label, tone, of) { return el("div", { class: "stat " + (tone || "") }, el("span", {}, label), el("b", {}, String(n), of != null ? el("small", {}, ` of ${of}`) : "")); }
+function track(phase) {
+  const at = phase === "done" ? PHASES.length : PHASES.indexOf(phase);
+  return el("span", { class: "track", title: phase ?? "" }, ...PHASES.map((_, i) => el("i", { class: i < at ? "past" : i === at ? "now" : "" })));
+}
+function toggleRow(set, id) { set.has(id) ? set.delete(id) : set.add(id); }
+function setTab(k) { tab = k; history.replaceState(null, "", "#" + k); last && render(last); }
 function render(s) {
   last = s;
-  $("run").textContent = `${s.run.id} · ${s.run.status} · base ${s.run.baseBranch}`;
-  const c = s.counts;
-  $("counts").replaceChildren(
-    el("div", { class: "card" }, el("b", {}, String(c.activePackages)), "active packages"),
-    ...Object.entries(c.agentsByRole).map(([r, n]) => el("div", { class: "card" }, el("b", {}, String(n)), r)));
-  const reqs = s.requirements || [];
+  fill("run", el("span", { class: "mono" }, s.run.id), " · ", st(s.run.status), " · base ", el("span", { class: "mono" }, s.run.baseBranch));
+  const c = s.counts, reqs = s.requirements || [], ot = s.openTasks || [], ds = s.decisions || [];
+  const met = reqs.filter((r) => r.status === "met").length, notMet = reqs.filter((r) => r.status === "not_met").length;
+  const openDs = ds.filter((d) => d.state === "open").length;
+  const trouble = s.agents.filter((a) => a.state === "stuck" || a.state === "crashed").length;
+  const failed = s.packages.filter((p) => p.state === "failed").length;
+  const gaps = (s.verification || []).filter((e) => e.gaps.length && !e.decided).length;
+  const unresolved = (s.featureReviews || []).flatMap((r) => r.findings).filter((f) => !f.resolvedBy).length;
+  const live = Object.entries(c.agentsByRole).filter(([, n]) => n);
+  fill("stats",
+    stat(c.activePackages, "Active packages"),
+    stat(s.packages.filter((p) => p.state === "merged").length, "Merged", "", s.packages.length),
+    ...(reqs.length ? [stat(met, "Requirements met", notMet ? "bad" : "", reqs.length)] : []),
+    ...(openDs ? [stat(openDs, "Open decisions", "warn")] : []),
+    ...(failed ? [stat(failed, "Failed packages", "bad")] : []),
+    ...(trouble ? [stat(trouble, "Stuck or crashed agents", "bad")] : []),
+    el("div", { class: "stat", title: live.map(([r, n]) => `${n} ${r}`).join(", ") }, el("span", {}, "Live agents"),
+      el("b", {}, String(s.agents.length), el("small", {}, live.length ? " " + live.map(([r, n]) => `${n} ${r}`).join(" · ") : ""))));
+  // the moment: every package in the run, by state
+  const by = STRIP.map(([k, tone]) => [k, tone, s.packages.filter((p) => p.state === k).length]).filter(([, , n]) => n);
+  fill("strip", ...by.map(([k, tone, n]) => el("i", { class: "d-" + tone, style: `flex:${n}`, title: `${n} ${k.replace("_", " ")}` })));
+  fill("legend", ...by.map(([k, tone, n]) => el("span", { class: "st" }, el("span", { class: "dot d-" + tone }), `${n} ${k.replace("_", " ")}`)));
+
+  // a coloured count is what needs attention; a muted one counts everything
+  const badge = (total, n, tone) => (n ? [n, tone] : [total, ""]);
+  const badges = { agents: badge(s.agents.length, trouble, "bad"), packages: badge(s.packages.length, failed, "bad"),
+    requirements: badge(reqs.length, notMet, "bad"), tasks: badge(0, ot.length, "warn"), decisions: badge(ds.length, openDs, "warn"),
+    verification: badge(0, gaps + unresolved, "bad"), actions: badge(s.actions.length, 0) };
+  fill("tabs", ...TABS.map(([k, label]) => el("button", { class: k === tab ? "on" : "", onclick: () => setTab(k) },
+    label, el("span", { class: "n " + badges[k][1] }, String(badges[k][0])))));
+  document.querySelectorAll("[data-tab]").forEach((d) => { d.hidden = d.dataset.tab !== tab; });
+
   const lat = (r) => r.latest ? (r.latest.evidence || r.latest.reason || "") : "";
-  $("requirements").replaceChildren(reqs.length ? table(["ID", "Status", "Packages", "Latest"], reqs.flatMap((r) => {
-    const rows = [el("tr", { class: "click", onclick: () => { openReq.has(r.id) ? openReq.delete(r.id) : openReq.add(r.id); render(last); } },
-      el("td", { title: r.text }, (openReq.has(r.id) ? "▾ " : "▸ ") + r.id), el("td", {}, st(r.status)), el("td", {}, r.packages.join(", ")),
-      el("td", {}, lat(r).slice(0, 100)))];
-    if (openReq.has(r.id)) rows.push(el("tr", {}, el("td", { colspan: 4, style: "white-space:pre-wrap" }, r.text + (r.latest ? `\n${r.latest.role}: ${lat(r)}` : ""))));
+  fill("requirements", reqs.length ? table(["ID", "Status", "Packages", "Latest"], reqs.flatMap((r) => {
+    const rows = [el("tr", { class: "click", tabindex: 0, onclick: () => { toggleRow(openReq, r.id); render(last); } },
+      el("td", { title: r.text }, chev(openReq.has(r.id)), " ", el("span", { class: "mono" }, r.id)), el("td", {}, st(r.status)),
+      el("td", { class: "mono" }, r.packages.join(", ")), el("td", { class: "fg2" }, lat(r).slice(0, 100)))];
+    if (openReq.has(r.id)) rows.push(el("tr", { class: "detail" }, el("td", {}), el("td", { colspan: 3, style: "white-space:pre-wrap" },
+      r.text, ...(r.latest ? [el("div", { class: "fg2", style: "margin-top:8px" }, `${words(r.latest.role)}: ${lat(r)}`)] : []))));
     return rows;
-  })) : el("span", { class: "mut" }, "No requirements in this spec."));
+  })) : empty("No requirements in this spec"));
   const nv = reqs.filter((r) => r.status === "not_verifiable");
-  $("notVerified").replaceChildren(...(nv.length ? [el("h2", {}, "Not verified"), el("ul", {}, ...nv.map((r) => el("li", {}, `${r.id} (${r.packages.join(", ")}): ${lat(r)}`)))] : []));
-  const ot = s.openTasks || [];
-  $("openTasks").replaceChildren(...(ot.length ? [el("h2", {}, "Open tasks"), el("ul", {}, ...ot.map((t) => el("li", {}, `${t.id} (${t.packageId}): ${t.reason} [${t.decisionId}]`)))] : []));
-  const ds = [...(s.decisions || [])].sort((a, b) => (a.state === "open" ? 0 : 1) - (b.state === "open" ? 0 : 1));
-  $("decisions").replaceChildren(...(ds.length ? [el("h2", {}, "Decisions"), el("ul", {}, ...ds.map((d) => el("li", {},
-    d.state === "open" ? `${d.id} (${d.packageId ?? "run"}) open ${ago(d.raisedAt).replace(" ago", "")}: ${d.question}`
-      : `${d.id} (${d.packageId ?? "run"}) decided: ${d.choice} - ${d.reasoning}${d.waiveRequirements.length ? ` [waived ${d.waiveRequirements.join(", ")}]` : ""}${d.allowOpenTasks.length ? ` [open ${d.allowOpenTasks.join(", ")}]` : ""}`)))] : []));
+  $("notVerified").hidden = !nv.length;
+  fill("notVerified", el("h2", {}, el("span", { class: "dot d-warn" }), "Not verified"),
+    el("ul", { style: "padding:0 16px 16px" }, ...nv.map((r) => el("li", {}, el("span", { class: "mono" }, r.id), el("span", { class: "mono mut" }, r.packages.join(", ")), el("span", { class: "fg2" }, lat(r))))));
+
+  fill("openTasks", ot.length ? table(["Task", "Package", "Reason", "Decision"], ot.map((t) =>
+    el("tr", {}, el("td", { class: "mono" }, t.id), el("td", { class: "mono" }, t.packageId), el("td", {}, t.reason), el("td", { class: "mono mut" }, t.decisionId))))
+    : empty("No open tasks"));
+
+  const dss = [...ds].sort((a, b) => (a.state === "open" ? 0 : 1) - (b.state === "open" ? 0 : 1));
+  fill("decisions", dss.length ? el("div", {}, ...dss.map((d) => el("div", { class: "item" },
+    el("div", { class: "hd" }, el("span", { class: "mono" }, d.id), st(d.state), el("span", { class: "mono mut" }, d.packageId ?? "run"),
+      el("span", { class: "mut" }, d.state === "open" ? "raised " + ago(d.raisedAt) : d.decidedAt ? "decided " + ago(d.decidedAt) : "")),
+    d.state === "open" ? el("div", {}, d.question)
+      : el("div", {}, el("div", { style: "font-weight:500" }, d.choice), el("div", { class: "fg2" }, d.reasoning),
+        ...(d.waiveRequirements.length || d.allowOpenTasks.length ? [el("div", { style: "display:flex;gap:8px;margin-top:8px" },
+          ...(d.waiveRequirements.length ? [el("span", { class: "tag" }, "waived " + d.waiveRequirements.join(", "))] : []),
+          ...(d.allowOpenTasks.length ? [el("span", { class: "tag" }, "left open " + d.allowOpenTasks.join(", "))] : []))] : [])))))
+    : empty("No decisions"));
+
   const vg = (s.verification || []).filter((e) => e.gaps.length).sort((a, b) => Number(a.decided) - Number(b.decided));
-  $("verification").replaceChildren(...(vg.length ? [el("h2", {}, "Verification gaps"), el("ul", {}, ...vg.map((e) => el("li", {},
-    `${e.requirementId} (${e.method}): ${e.gaps.join("; ")} - `, el("span", { class: e.decided ? "s-met" : "s-not_met" }, e.decided ? "decided" : "undecided"))))] : []));
+  fill("verification", el("h2", {}, "Verification gaps"), vg.length ? table(["Requirement", "Method", "Gaps", "Status"], vg.map((e) =>
+    el("tr", {}, el("td", { class: "mono" }, e.requirementId), el("td", { class: "fg2" }, words(e.method)), el("td", {}, e.gaps.join("; ")), el("td", {}, st(e.decided ? "decided" : "undecided")))))
+    : empty("No verification gaps"));
   const frs = s.featureReviews || [];
-  const fres = (f) => !f.resolvedBy ? "unresolved" : f.resolvedBy.packageId ? "fixed by " + f.resolvedBy.packageId : "decided in " + f.resolvedBy.decisionId;
-  $("featureReview").replaceChildren(...(frs.length ? [el("h2", {}, "Feature review"), ...frs.map((r) => el("div", {},
-    el("b", {}, `Round ${r.round} `), st(r.state), r.summary ? ` ${r.summary}` : "",
-    el("ul", {}, ...r.findings.map((f) => el("li", {}, `${f.id} [${f.severity}] ${f.text} (${f.locations.join(", ")}): `, el("span", { class: f.resolvedBy ? "s-met" : "s-not_met" }, fres(f)))))))] : []));
+  const fres = (f) => !f.resolvedBy ? st("unresolved") : st("resolved", f.resolvedBy.packageId ? "Fixed by " + f.resolvedBy.packageId : "Decided in " + f.resolvedBy.decisionId);
+  fill("featureReview", el("h2", {}, "Feature review"), frs.length ? el("div", {}, ...frs.map((r) => el("div", { class: "item" },
+    el("div", { class: "hd" }, el("span", { style: "font-weight:500" }, `Round ${r.round}`), st(r.state), el("span", { class: "fg2" }, r.summary ?? "")),
+    table(["Finding", "Severity", "Location", "Status"], r.findings.map((f) => el("tr", {},
+      el("td", { style: "white-space:normal" }, el("span", { class: "mono mut" }, f.id), " ", f.text), el("td", {}, words(f.severity)),
+      el("td", { class: "mono mut" }, f.locations.join(", ")), el("td", {}, fres(f))))))))
+    : empty("No feature review yet"));
+
   const pkgRows = [];
   for (const p of s.packages) {
     const done = p.tasks.filter((t) => t.done).length;
-    pkgRows.push(el("tr", { class: "click", onclick: () => { open.has(p.id) ? open.delete(p.id) : open.add(p.id); showBoard(p.id); render(last); } },
-      el("td", {}, (open.has(p.id) ? "▾ " : "▸ ") + p.id), el("td", {}, p.title), el("td", {}, st(p.state)),
-      el("td", {}, p.ready ? "yes" : ""), el("td", {}, p.phase ?? ""), el("td", {}, p.attempt ?? ""),
-      el("td", {}, p.reviewCycles ?? ""), el("td", {}, p.acceptanceRejections ?? ""),
-      el("td", {}, time(p.startedAt)), el("td", {}, time(p.finishedAt)), el("td", {}, `${done}/${p.tasks.length}`)));
-    if (open.has(p.id)) pkgRows.push(el("tr", {}, el("td", {}), el("td", { colspan: 10 },
-      el("ul", {}, ...p.tasks.map((t) => el("li", {}, (t.done ? "☑ " : "☐ ") + t.id + " " + t.text))))));
+    pkgRows.push(el("tr", { class: "click" + (selected === p.id ? " sel" : ""), tabindex: 0, onclick: () => { toggleRow(open, p.id); showBoard(p.id); render(last); } },
+      el("td", {}, chev(open.has(p.id)), " ", el("span", { class: "mono" }, p.id)), el("td", { class: "wide" }, p.title), el("td", {}, st(p.state)),
+      el("td", { class: "nw" }, ...(p.phase ? [track(p.phase), el("span", { class: "fg2" }, words(p.phase))] : [el("span", { class: "mut" }, p.ready ? "Ready" : "")])),
+      el("td", { class: "mono" }, p.attempt ?? ""), el("td", { class: "mono" }, p.reviewCycles ?? ""), el("td", { class: "mono" }, p.acceptanceRejections ?? ""),
+      el("td", { class: "mono mut nw", title: p.startedAt ?? "" }, time(p.startedAt)), el("td", { class: "mono mut nw", title: p.finishedAt ?? "" }, time(p.finishedAt)),
+      el("td", { class: "nw" }, el("span", { class: "prog" }, el("i", { style: `width:${p.tasks.length ? (100 * done) / p.tasks.length : 0}%` })), el("span", { class: "mono" }, `${done}/${p.tasks.length}`))));
+    if (open.has(p.id)) pkgRows.push(el("tr", { class: "detail" }, el("td", {}), el("td", { colspan: 9 },
+      el("ul", { class: "tasks" }, ...p.tasks.map((t) => el("li", { class: t.done ? "fg2" : "" }, ico(t.done ? "check" : "circle", t.done ? "ok" : ""), el("span", { class: "mono" }, t.id), t.text))))));
   }
-  $("packages").replaceChildren(table(["ID", "Title", "State", "Ready", "Phase", "Attempt", "Review cycles", "Accept. rejections", "Started", "Finished", "Tasks"], pkgRows));
-  $("agents").replaceChildren(table(["Agent", "Role", "Package", "Attempt", "State", "Last activity"], s.agents.map((a) => {
+  fill("packages", pkgRows.length ? table(["ID", "Title", "State", "Phase", "Attempt", "Review cycles", "Acceptance rejections", "Started", "Finished", "Tasks"], pkgRows)
+    : empty("No work packages"));
+  fill("agents", s.agents.length ? table(["Agent", "Role", "Package", "Attempt", "State", "Last activity"], s.agents.map((a) => {
     const href = safeLink(a.link);
     return el("tr", {}, el("td", {}, href ? el("a", { href, target: "_blank", rel: "noopener" }, a.title) : a.title),
-      el("td", {}, a.role), el("td", {}, a.packageId ?? ""), el("td", {}, a.attempt ?? ""), el("td", {}, st(a.state)), el("td", { title: a.lastActivityAt }, ago(a.lastActivityAt)));
-  })));
-  $("actions").replaceChildren(table(["Time", "Action", "Package", "Agent", "Reason"], s.actions.map((a) =>
-    el("tr", {}, el("td", {}, time(a.at)), el("td", {}, a.action), el("td", {}, a.packageId ?? ""), el("td", {}, a.agentId ?? ""), el("td", {}, a.reason)))));
-  if (selected) loadBoard();
+      el("td", { class: "fg2" }, words(a.role)), el("td", { class: "mono" }, a.packageId ?? ""), el("td", { class: "mono" }, a.attempt ?? ""), el("td", {}, st(a.state)),
+      el("td", { title: a.lastActivityAt, class: "mono mut" }, ago(a.lastActivityAt)));
+  })) : empty("No live agents"));
+  fill("actions", s.actions.length ? table(["Time", "Action", "Package", "Agent", "Reason"], s.actions.map((a) =>
+    el("tr", {}, el("td", { class: "mono mut", title: a.at }, time(a.at)), el("td", { class: "mono" }, a.action), el("td", { class: "mono" }, a.packageId ?? ""),
+      el("td", { class: "mono" }, a.agentId ?? ""), el("td", {}, a.reason))))
+    : empty("No supervisor actions yet"));
 }
 async function loadBoard() {
   const r = await fetch("/api/boards/" + encodeURIComponent(selected));
   $("board").textContent = r.ok ? await r.text() : "(no board)";
 }
-function showBoard(id) { selected = id; $("boardId").textContent = id; loadBoard(); }
+function showBoard(id) { selected = id; $("boardId").textContent = id; $("boardBox").hidden = false; loadBoard(); }
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches?.("tr.click")) e.target.click(); });
 const es = new EventSource("/api/events");
-es.addEventListener("snapshot", (e) => render(JSON.parse(e.data)));
+es.addEventListener("snapshot", (e) => { render(JSON.parse(e.data)); if (selected) loadBoard(); });
 setInterval(() => last && render(last), 30000);
 </script></body></html>
