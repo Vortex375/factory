@@ -74,6 +74,8 @@ factory run specs/001-user-auth specs/002-billing specs/003-export   # a queue: 
 - **Dashboard**: `http://127.0.0.1:8790/` (`--port` / `dashboardPort`). Read-only, bound to 127.0.0.1 only.
 - **Files**: `factory status`, or read `.factory/` directly.
 
+![Dashboard, Work packages tab (sample data)](docs/dashboard-work-packages.jpg)
+
 ## Run folder
 
 `<repo>/.factory/` is excluded from git. The core is the only writer.
