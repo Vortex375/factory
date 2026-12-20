@@ -1,8 +1,8 @@
 # factory
 
-factory takes a feature specified with [speckit](https://github.com/github/spec-kit) (`spec.md` + `tasks.md`) and implements it on its own. It splits the tasks into work packages, and each package goes through a small team of AI agents: an **Implementor** writes it, a **Reviewer** reviews it, an **Acceptor** tests it like a user would and merges it. A **Supervisor** plans the packages, runs them in parallel and steps in when something gets stuck.
+factory takes a feature you've specified with [speckit](https://github.com/github/spec-kit) (`spec.md` + `tasks.md`) and builds it without you. It cuts the tasks into work packages and hands each one to a small crew of AI agents. The **Implementor** writes the code, the **Reviewer** reads it, and the **Acceptor** tries it out the way a user would before merging it. Above them sits a **Supervisor**, which plans the packages, runs several at once and steps in when one gets stuck.
 
-The agents only make judgement calls. The rules (who works on what, in which order, how many retries, when something may merge) are enforced by the factory itself, so an agent can't skip a review or merge unapproved code. You can watch every agent at work in [T3 Code](https://github.com/pingdotgg/t3code), and at the end you get a report that tells you plainly what was delivered and what wasn't.
+Agents only make judgement calls. Who works on what, in which order, how many retries are allowed and when code may merge are rules in factory's own code, so no agent can skip a review or merge something nobody approved. Each agent works in its own [T3 Code](https://github.com/pingdotgg/t3code) thread where you can watch it. When the run ends you get a report that says plainly what got delivered and what didn't.
 
 ## What you need
 
@@ -30,13 +30,13 @@ cd ~/code/myproject
 factory run specs/001-user-auth
 ```
 
-`factory run` stays in the foreground and prints a link to the Supervisor in T3. Leave it running; it finishes when the feature is delivered or nothing more can be done, and prints the path of the run's report. To run several features one after another, list them all:
+`factory run` stays in the foreground and prints a link to the Supervisor in T3. Leave it running. It exits once the feature is delivered or there's nothing left it can do, and prints where the run's report is. To queue several features, list them all:
 
 ```bash
 factory run specs/001-user-auth specs/002-billing specs/003-export
 ```
 
-Use a cheap model for most of the work and a stronger one where judgement matters:
+Most of the work is fine on a cheap model. Put a stronger one where judgement matters:
 
 ```bash
 factory run specs/001-user-auth --model provider/cheap-model --model-reviewer provider/strong-model
@@ -54,21 +54,21 @@ factory run specs/001-user-auth --model provider/cheap-model --model-reviewer pr
 
 ## How the factory keeps you informed
 
-An unattended run is only useful if you can trust its result. factory is built so that nothing gets dropped quietly.
+You'll leave a run alone for hours, so the result has to be something you can trust. factory keeps a record of everything that could otherwise slip by.
 
-**Every requirement is tracked.** At the start the factory collects the requirement ids from `spec.md` (FR-, SC- and scenario ids) and `contracts/`. Every package must report each of its requirements as met (with evidence), not met or not verifiable (with a reason). A spec without ids still runs, but you lose this tracking; duplicate ids stop the run.
+**Requirements.** At startup factory pulls the requirement ids out of `spec.md` (FR-, SC- and scenario ids) and `contracts/`. Each package then reports every requirement it owns as met, with evidence, or as not met or not verifiable, with a reason. Duplicate ids stop the run. A spec with no ids still runs, but you lose this tracking.
 
-**The Supervisor decides so the run doesn't stall.** Specs are rarely complete. When an agent hits a question the spec doesn't answer, it doesn't guess and doesn't wait for you: it asks the Supervisor. The Supervisor can pick an option, accept that a requirement won't be met, or leave a task open. That keeps the run moving while you're away, and every such decision is listed in the report so you can review or reverse it afterwards.
+**Decisions.** Specs are rarely complete. When an agent runs into a question the spec doesn't answer, it asks the Supervisor instead of guessing or waiting for you. The Supervisor can pick an option, accept that a requirement won't be met, or leave a task open. The run keeps moving while you're away, and the report lists every one of these decisions so you can check or reverse them later.
 
-**Verification is planned up front.** The Supervisor records how each requirement will be checked. If something can't be checked in your environment (no emulator, no test account), that gap is decided on and reported. Use the `verification` setting to tell the agents how to start services or which test accounts to use.
+**Verification.** Before work starts, the Supervisor writes down how each requirement will be checked. Anything your environment can't check (no emulator, no test account) becomes a gap that gets its own decision and shows up in the report. The `verification` setting is where you tell the agents how to start services and which test accounts to use.
 
-**Reviews look for surprises.** Reviewers see which changed files no task asked for, and must have each one explained before approving. After the last package merges, a **Feature Reviewer** looks at the feature as a whole: consistency across packages, duplicated code, stray files, your project's standards, and what has to be released together. Its findings are fixed or decided on, for a limited number of rounds.
+**Reviews.** Reviewers are shown every changed file that no task asked for, and won't approve until each one is explained. Once the last package has merged, a **Feature Reviewer** reads the whole feature. It checks consistency between packages, duplicated code, stray files and your project's standards, and notes what has to be released together. Its findings get fixed or decided on, for a limited number of rounds.
 
-**Failures are kept for you.** A package that fails its review or acceptance too often is retried from scratch. After the last attempt it is *parked*: its branch stays as it is, with a write-up of what was tried and what a human should decide. Packages that don't depend on it carry on.
+**Failures.** A package that fails review or acceptance too many times starts over from scratch. If its last attempt fails too, it gets *parked*. Its branch is left exactly as it was, along with a write-up of what was tried and what a human needs to decide. Packages that don't depend on it carry on.
 
 ## Reading the result
 
-Each run writes `.factory/<feature>/report.md`. It opens with the Supervisor's summary, followed by sections the factory generates from its records (empty ones are left out):
+Each run writes `.factory/<feature>/report.md`. The Supervisor's summary comes first, then the sections factory generates from its own records (empty ones are skipped):
 
 - **Outcome**: how the run ended, and why if it isn't `finished`
 - **Requirements**: every id with its status, packages and latest evidence or reason
@@ -79,9 +79,9 @@ Each run writes `.factory/<feature>/report.md`. It opens with the Supervisor's s
 - **Release notes**: what must be released or deployed together
 - **Standards documents** the work was checked against
 
-If the summary and the generated sections disagree, trust the generated sections.
+When the summary and the generated sections disagree, believe the generated sections.
 
-A run ends in one of these ways, which `factory run` also reports as its exit code:
+`factory run` tells you how the run ended through its exit code:
 
 | Exit | Meaning |
 |---|---|
@@ -94,13 +94,13 @@ A queue of features exits with the most severe result (1 > 2 > 3 > 0).
 
 ## Stopping and resuming
 
-Press Ctrl-C or run `factory stop` at any time. The factory saves its state, closes the agent threads and exits cleanly. To continue, run the same `factory run` command again: it picks up live agents, accounts for the ones that are gone, and lets the Supervisor carry on. In a queue, features already delivered are skipped, and the queue stops at the first feature that ends with parked packages.
+Press Ctrl-C or run `factory stop` whenever you like. factory saves its state, closes the agent threads and exits cleanly. Run the same `factory run` command again to continue. It picks the live agents back up, accounts for the ones that died, and lets the Supervisor take it from there. In a queue, already-delivered features are skipped, and the queue halts at the first feature that ends with parked packages.
 
-factory never touches your uncommitted changes, and never deletes logs, reports or unmerged branches.
+Your uncommitted changes are never touched. Logs, reports and unmerged branches are never deleted either.
 
 ## Configuration
 
-Settings come from command-line flags, then `<repo>/.factory/config.json`, then defaults. Only `defaultModel` is required. Models can be written as `model` or `provider/model` and are checked against `pi --list-models`.
+Settings come from command-line flags first, then `<repo>/.factory/config.json`, then defaults. Only `defaultModel` is required. Models can be written as `model` or `provider/model` and are checked against `pi --list-models`.
 
 ```json
 {
@@ -122,12 +122,12 @@ Settings come from command-line flags, then `<repo>/.factory/config.json`, then 
 }
 ```
 
-All values shown other than `defaultModel` are the defaults.
+Apart from `defaultModel`, every value above is the default.
 
 - `models`: a model per role: `supervisor`, `implementor`, `reviewer`, `acceptor`, `featureReviewer` (uses `reviewer` if unset).
 - `verification`: free text telling every agent how to start services, emulators or which test accounts to use.
 - `standards`: paths to your project's standards documents. Reviewers check the work against them. By default the factory finds `AGENTS.md`, `CLAUDE.md`, `CONTEXT.md`, `GLOSSARY.md`, `CONTRIBUTING.md`, `docs/CONTRIBUTING.md`, `.specify/memory/constitution.md` and `.github/copilot-instructions.md`. `factory doctor` fails if a listed path is missing.
-- **Prompts**: put `<repo>/.factory/prompts/<role>.md` (`supervisor`, `implementor`, `reviewer`, `acceptor`, `feature-review`) to replace a built-in prompt from [prompts/](prompts/).
+- **Prompts**: drop a file at `<repo>/.factory/prompts/<role>.md` (`supervisor`, `implementor`, `reviewer`, `acceptor`, `feature-review`) to replace a built-in prompt from [prompts/](prompts/).
 
 ## Commands
 
@@ -161,20 +161,20 @@ Everything a run produces lives in `<repo>/.factory/`, which git ignores:
 
 ## Running on a remote host
 
-Run everything on the remote machine: pi, T3 (`t3 serve` or `t3 service`), the factory and the target repo. The dashboard only listens on 127.0.0.1, so tunnel it:
+Run all of it on the remote machine: pi, T3 (`t3 serve` or `t3 service`), factory and the target repo. The dashboard only listens on 127.0.0.1, so tunnel it:
 
 ```bash
 ssh -L 8790:127.0.0.1:8790 remote       # dashboard on your laptop at http://127.0.0.1:8790/
 tmux new -s factory 'cd ~/code/myproject && factory run specs/001-user-auth'
 ```
 
-Or run it as a systemd user unit (`WorkingDirectory=` your repo, `ExecStart=factory run specs/001-user-auth`, `Restart=on-failure`); it resumes by itself after a restart.
+You can also run it as a systemd user unit (`WorkingDirectory=` your repo, `ExecStart=factory run specs/001-user-auth`, `Restart=on-failure`). It resumes on its own after a restart.
 
 ## Limitations
 
 - Tested end to end on T3 Code 0.1.16 and pi 1.8.0 (see [the test results](specs/003-thorough-verification/quickstart.md#results)).
 - T3 tokens can't be refreshed: run `factory login` again when yours expires.
-- pi 1.8 doesn't report provider retries, so the factory only notices provider trouble when an agent goes quiet.
+- pi 1.8 doesn't report provider retries, so factory only notices provider trouble once an agent goes quiet.
 - The dashboard is local and read-only.
 
 ## Contributing
