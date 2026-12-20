@@ -89,7 +89,7 @@ factory run specs/001-user-auth specs/002-billing specs/003-export   # a queue: 
     ├── boards/<WPxx>.md     per-package message boards
     ├── ledger.jsonl         requirement reports, append-only
     ├── report.md            final report
-    ├── core.pid / core.sock while the core runs
+    ├── core.pid while the core runs (socket: $XDG_RUNTIME_DIR or tmp, factory-<hash>.sock)
     └── worktrees/<WPxx>-a<n>/
 ```
 

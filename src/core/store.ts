@@ -1,4 +1,6 @@
 import { appendFileSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync, existsSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULTS } from "./config.ts";
 import type { BoardEntry, LedgerEntry, Message, Run, SupervisorAction } from "./types.ts";
@@ -15,7 +17,8 @@ export function runPaths(repoRoot: string, runId: string) {
     ledger: join(dir, "ledger.jsonl"),
     report: join(dir, "report.md"),
     pid: join(dir, "core.pid"),
-    sock: join(dir, "core.sock"),
+    // unix socket paths cap at ~104 bytes (EINVAL); deep worktree paths blow that, so keep it short, outside the repo
+    sock: join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), `factory-${createHash("sha1").update(dir).digest("hex").slice(0, 12)}.sock`),
     worktrees: join(dir, "worktrees"),
   };
 }
