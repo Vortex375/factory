@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { extractRequirements } from "../../src/core/spec.ts";
@@ -34,4 +34,10 @@ test("a duplicate id throws and names the id", () => {
 
 test("a spec without identifiers gives no requirements", () => {
   assert.deepEqual(extractRequirements(featureWith("spec-no-ids.md")), []);
+});
+
+test("speckit id forms: FR-###/SC-###, other prefixes, any width, inserted ids with a letter suffix", () => {
+  const dir = tempDir("factory-spec-");
+  writeFileSync(join(dir, "spec.md"), ["FR-002", "FR-002a", "FR-002b", "SC-004b", "NFR-1", "FR-10a"].map((id) => `- **${id}**: x.`).join("\n"));
+  assert.deepEqual(extractRequirements(dir).map((r) => [r.id, r.kind]), [["FR-002", "functional"], ["FR-002a", "functional"], ["FR-002b", "functional"], ["SC-004b", "success"], ["NFR-1", "functional"], ["FR-10a", "functional"]]);
 });

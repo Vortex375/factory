@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Requirement } from "./types.ts";
 
-const ITEM = /^- \*\*([A-Z]{2,}-\d+)\*\*:\s*(.*)$/;
+// speckit ids: uppercase prefix, a number, optional lowercase letter for ids inserted later (FR-001, SC-004b, NFR-1).
+const ITEM = /^- \*\*([A-Z]{2,}-\d+[a-z]?)\*\*:\s*(.*)$/;
 const STORY = /^### User Story (\d+)\b/;
 const SCENARIO = /^(\d+)\. (\*\*Given\*\*.*)$/;
 
